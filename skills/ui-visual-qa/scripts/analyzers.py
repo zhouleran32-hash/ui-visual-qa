@@ -1,0 +1,819 @@
+#!/usr/bin/env python3
+"""Pure-Python UI layout, contrast, typography, spacing, and media analyzers.
+
+Never imports playwright; accepts versioned DOM snapshots (dict) from probe.js or
+hand-crafted test fixtures and returns deterministic Issue objects plus suppressed entries.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+_HERE = str(Path(__file__).resolve().parent)
+if _HERE not in sys.path:
+    sys.path.insert(0, _HERE)
+
+import colorlib  # noqa: E402
+import config as cfg_mod  # noqa: E402
+import report as rep_mod  # noqa: E402
+
+
+def _vp_label(snapshot: Dict[str, Any]) -> str:
+    vp = snapshot.get("viewport", {})
+    w = vp.get("width")
+    h = vp.get("height")
+    if w and h:
+        return f"{int(w)}x{int(h)}"
+    return str(vp.get("name", "unknown"))
+
+
+def _rule_meta(cfg: Dict[str, Any], issue_type: str, severity_override: Optional[str] = None) -> Tuple[str, str]:
+    rule = cfg.get("rules", {}).get(issue_type, {})
+    sev = severity_override or str(rule.get("severity", "warning"))
+    conf = str(rule.get("confidence", "medium"))
+    return sev, conf
+
+
+def _rect_area(r: Dict[str, float]) -> float:
+    return max(0.0, float(r.get("width", 0.0))) * max(0.0, float(r.get("height", 0.0)))
+
+
+def _intersect_rects(a: Dict[str, float], b: Dict[str, float]) -> Optional[Dict[str, float]]:
+    x1 = max(float(a["x"]), float(b["x"]))
+    y1 = max(float(a["y"]), float(b["y"]))
+    x2 = min(float(a["x"]) + float(a["width"]), float(b["x"]) + float(b["width"]))
+    y2 = min(float(a["y"]) + float(a["height"]), float(b["y"]) + float(b["height"]))
+    w = x2 - x1
+    h = y2 - y1
+    if w <= 0.0 or h <= 0.0:
+        return None
+    return {"x": x1, "y": y1, "width": w, "height": h}
+
+
+def _effective_clip_for_element(el: Dict[str, Any]) -> Optional[Dict[str, float]]:
+    """Combine ancestor hidden/clip bounds with the element's own hidden/clip axes."""
+    clip = el.get("clip_rect")
+    style = el.get("style", {})
+    ox = style.get("overflow_x", "visible")
+    oy = style.get("overflow_y", "visible")
+    rect = el.get("rect")
+    if rect and (ox in ("hidden", "clip") or oy in ("hidden", "clip")):
+        self_box = {
+            "x": float(rect["x"]) if ox in ("hidden", "clip") else -1e6,
+            "y": float(rect["y"]) if oy in ("hidden", "clip") else -1e6,
+            "width": float(rect["width"]) if ox in ("hidden", "clip") else 2e6,
+            "height": float(rect["height"]) if oy in ("hidden", "clip") else 2e6,
+        }
+        if clip is None:
+            clip = self_box
+        else:
+            inter = _intersect_rects(clip, self_box)
+            clip = inter if inter is not None else {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.0}
+    return clip
+
+
+def _visible_rect_on_page(el: Dict[str, Any]) -> Dict[str, float]:
+    """Return element rect clamped by any horizontal scroll container ancestor."""
+    r = el.get("rect") or {"x": 0.0, "y": 0.0, "width": 0.0, "height": 0.0}
+    style = el.get("style", {})
+    scroll_clip = el.get("scroll_clip_rect")
+    if style.get("has_scrollable_x_ancestor") and scroll_clip:
+        inter = _intersect_rects(r, scroll_clip)
+        if inter is not None:
+            return inter
+    return r
+
+
+def _selector_matches_rule(rule_selector: str, el_selector: str, el: Optional[Dict[str, Any]]) -> bool:
+    """Match config ignore selector against an element's generated CSS selector or metadata."""
+    rs = rule_selector.strip()
+    if not rs:
+        return False
+    if rs == el_selector:
+        return True
+    if el is not None:
+        if rs.startswith("#") and " " not in rs and ">" not in rs and "." not in rs:
+            return el.get("id_attr", "") == rs[1:]
+        if rs.startswith(".") and " " not in rs and ">" not in rs and ":" not in rs:
+            cls_name = re.escape(rs[1:])
+            return bool(re.search(rf"(?:^|\.)({cls_name})(?:\.|:|$)", el_selector.split(">")[-1].strip()))
+        if rs.isalnum():
+            return el.get("tag", "").lower() == rs.lower()
+    # Suffix match on compound selectors when nth-of-type was appended.
+    normalized_el = re.sub(r":nth-of-type\(\d+\)", "", el_selector)
+    if rs == normalized_el:
+        return True
+    return False
+
+
+def _collect_suppressions(
+    snapshot: Dict[str, Any],
+    cfg: Dict[str, Any],
+) -> Tuple[List[rep_mod.Issue], Dict[Tuple[str, int], str], List[Dict[str, Any]]]:
+    """Parse inline data-uiqa-ignore attributes; emit suppression-invalid on missing/short reasons."""
+    vp = _vp_label(snapshot)
+    scheme = str(snapshot.get("scheme", "light"))
+    invalid_issues: List[rep_mod.Issue] = []
+    inline_map: Dict[Tuple[str, int], str] = {}
+    config_ignores = list(cfg.get("ignore", []))
+
+    sev, conf = _rule_meta(cfg, "suppression-invalid")
+    for el in snapshot.get("elements", []):
+        raw_attr = el.get("data_uiqa_ignore")
+        if raw_attr is None:
+            continue
+        parsed = cfg_mod.parse_inline_ignore(str(raw_attr))
+        if not parsed["valid"]:
+            invalid_issues.append(
+                rep_mod.Issue(
+                    type="suppression-invalid",
+                    severity=sev,
+                    confidence=conf,
+                    viewport=vp,
+                    scheme=scheme,
+                    selector=str(el.get("selector", "")),
+                    text_snippet=str(el.get("text_snippet", "")),
+                    rect=el.get("rect"),
+                    measured=str(raw_attr),
+                    threshold=f"type[,type]: reason (>= {cfg_mod.MIN_IGNORE_REASON_LEN} chars)",
+                    message=f"Invalid data-uiqa-ignore attribute: {parsed['error']}.",
+                    fix_hint="Provide 'issue-type: clear reason (>= 15 chars)' or remove data-uiqa-ignore.",
+                    document_order=int(el.get("index", 0)),
+                )
+            )
+            continue
+
+        if not cfg.get("no_suppress"):
+            idx = int(el.get("index", -1))
+            for itype in parsed["types"]:
+                inline_map[(itype, idx)] = str(parsed["reason"])
+
+    return invalid_issues, inline_map, config_ignores
+
+
+def _apply_suppressions(
+    issues: List[rep_mod.Issue],
+    snapshot: Dict[str, Any],
+    cfg: Dict[str, Any],
+    inline_map: Dict[Tuple[str, int], str],
+    config_ignores: List[Dict[str, Any]],
+) -> Tuple[List[rep_mod.Issue], List[Dict[str, Any]]]:
+    if cfg.get("no_suppress"):
+        return issues, []
+
+    elements = snapshot.get("elements", [])
+    by_selector: Dict[str, Dict[str, Any]] = {str(e.get("selector", "")): e for e in elements}
+
+    kept: List[rep_mod.Issue] = []
+    suppressed: List[Dict[str, Any]] = []
+
+    for issue in issues:
+        if issue.type == "suppression-invalid":
+            kept.append(issue)
+            continue
+
+        el = by_selector.get(issue.selector)
+        matched_reason: Optional[str] = None
+        matched_source = ""
+
+        if el is not None:
+            # Check element and its ancestors for inline data-uiqa-ignore matching issue.type.
+            cur: Optional[Dict[str, Any]] = el
+            while cur is not None:
+                key = (issue.type, int(cur.get("index", -1)))
+                if key in inline_map:
+                    matched_reason = inline_map[key]
+                    matched_source = "inline"
+                    break
+                p_idx = cur.get("parent_index")
+                cur = elements[p_idx] if p_idx is not None and 0 <= p_idx < len(elements) else None
+
+        if matched_reason is None:
+            for rule in config_ignores:
+                if rule["type"] == issue.type and _selector_matches_rule(rule["selector"], issue.selector, el):
+                    matched_reason = rule["reason"]
+                    matched_source = "config"
+                    break
+
+        if matched_reason is not None:
+            suppressed.append(
+                {
+                    "type": issue.type,
+                    "severity": issue.severity,
+                    "selector": issue.selector,
+                    "viewport": issue.viewport,
+                    "scheme": issue.scheme,
+                    "reason": matched_reason,
+                    "source": matched_source,
+                }
+            )
+        else:
+            kept.append(issue)
+
+    return kept, suppressed
+
+
+# ---------------------------------------------------------------------------
+# Batch 1 Analyzers: Overflow, Masked Overflow, Clipping, Overlap, Occlusion,
+# Tap Targets, Viewport Meta
+# ---------------------------------------------------------------------------
+
+def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod.Issue]:
+    """Detect horizontal overflow (`page-overflow-x`) or hidden overflow clipping (`masked-overflow-x`)."""
+    doc = snapshot.get("document", {})
+    th = cfg["thresholds"]
+    tol = float(th["overflow_tolerance_px"])
+    max_offenders = int(th["overflow_max_offenders"])
+    vp = _vp_label(snapshot)
+    scheme = str(snapshot.get("scheme", "light"))
+
+    client_w = float(doc.get("client_width", 0.0))
+    scroll_w = float(doc.get("scroll_width", 0.0))
+    body_scroll_w = float(doc.get("body_scroll_width", scroll_w))
+    html_ox = str(doc.get("html_overflow_x", "visible")).lower()
+    body_ox = str(doc.get("body_overflow_x", "visible")).lower()
+    masks_x = html_ox in ("hidden", "clip") or body_ox in ("hidden", "clip")
+
+    if client_w <= 0:
+        return []
+
+    elements = snapshot.get("elements", [])
+    offenders: List[Tuple[float, Dict[str, Any]]] = []
+    for el in elements:
+        if not el.get("visible") or el.get("sr_only"):
+            continue
+        tag = el.get("tag", "")
+        if tag in ("html", "body"):
+            continue
+        style = el.get("style", {})
+        if style.get("position") == "fixed":
+            continue
+        if style.get("has_scrollable_x_ancestor"):
+            # Clipped inside a scrollable wrapper; check wrapper bounds instead.
+            vis = _visible_rect_on_page(el)
+            right_edge = float(vis["x"]) + float(vis["width"])
+        else:
+            r = el.get("rect") or {}
+            right_edge = float(r.get("x", 0.0)) + float(r.get("width", 0.0))
+            if style.get("overflow_x") in ("auto", "scroll") and right_edge <= client_w + tol:
+                continue
+
+        if right_edge > client_w + tol:
+            offenders.append((right_edge, el))
+
+    # Keep widest independent elements (skip descendants already contained in an equally-wide parent offender).
+    offenders.sort(key=lambda pair: (-pair[0], int(pair[1].get("index", 0))))
+    selected_indices: Set[int] = set()
+    pruned: List[Tuple[float, Dict[str, Any]]] = []
+    for right_edge, el in offenders:
+        idx = int(el.get("index", 0))
+        parent_covered = False
+        cur_p = el.get("parent_index")
+        while cur_p is not None and 0 <= cur_p < len(elements):
+            if cur_p in selected_indices:
+                parent_covered = True
+                break
+            cur_p = elements[cur_p].get("parent_index")
+        if not parent_covered:
+            selected_indices.add(idx)
+            pruned.append((right_edge, el))
+        if len(pruned) >= max_offenders:
+            break
+
+    issues: List[rep_mod.Issue] = []
+
+    if masks_x:
+        max_right = max([body_scroll_w] + [p[0] for p in pruned])
+        if pruned or body_scroll_w > client_w + tol:
+            sev, conf = _rule_meta(cfg, "masked-overflow-x")
+            primary = pruned[0][1] if pruned else None
+            offender_list = [
+                f"{e['selector']} ({round(re_val, 1)}px)" for re_val, e in pruned
+            ]
+            issues.append(
+                rep_mod.Issue(
+                    type="masked-overflow-x",
+                    severity=sev,
+                    confidence=conf,
+                    viewport=vp,
+                    scheme=scheme,
+                    selector=primary["selector"] if primary else "body",
+                    text_snippet=primary.get("text_snippet", "") if primary else "",
+                    rect=primary.get("rect") if primary else None,
+                    measured={"max_content_right": round(max_right, 1), "viewport_width": round(client_w, 1), "offenders": offender_list},
+                    threshold=round(client_w + tol, 1),
+                    message=(
+                        f"Page sets overflow-x: {html_ox if html_ox in ('hidden', 'clip') else body_ox} "
+                        f"while content reaches {round(max_right, 1)}px on a {int(client_w)}px viewport, cutting off content."
+                    ),
+                    fix_hint=(
+                        "Remove overflow-x: hidden/clip from html/body and fix the wide element(s) "
+                        "(e.g. max-width: 100%, min-width: 0 on flex/grid items, or overflow-x: auto around wide tables)."
+                    ),
+                    reference="WCAG 1.4.10",
+                    document_order=int(primary.get("index", 0)) if primary else 0,
+                )
+            )
+        return issues
+
+    if scroll_w > client_w + tol:
+        sev, conf = _rule_meta(cfg, "page-overflow-x")
+        primary = pruned[0][1] if pruned else None
+        offender_list = [f"{e['selector']} ({round(re_val, 1)}px)" for re_val, e in pruned]
+        offender_summary = f" Offenders: {', '.join(offender_list)}." if offender_list else ""
+        issues.append(
+            rep_mod.Issue(
+                type="page-overflow-x",
+                severity=sev,
+                confidence=conf,
+                viewport=vp,
+                scheme=scheme,
+                selector=primary["selector"] if primary else "html",
+                text_snippet=primary.get("text_snippet", "") if primary else "",
+                rect=primary.get("rect") if primary else None,
+                measured={"scroll_width": round(scroll_w, 1), "client_width": round(client_w, 1), "offenders": offender_list},
+                threshold=round(client_w + tol, 1),
+                message=(
+                    f"Page scrolls horizontally: scrollWidth {int(round(scroll_w))}px > "
+                    f"clientWidth {int(round(client_w))}px.{offender_summary}"
+                ),
+                fix_hint=(
+                    "Make wide elements fit the viewport (max-width: 100%, min-width: 0 on flex/grid children, "
+                    "or wrap wide tables in an overflow-x: auto container)."
+                ),
+                reference="WCAG 1.4.10",
+                document_order=int(primary.get("index", 0)) if primary else 0,
+            )
+        )
+    return issues
+
+
+def check_content_clipped(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod.Issue]:
+    """Detect text lines sticking out of hidden/clip containers (`content-clipped` or `text-truncated`)."""
+    th = cfg["thresholds"]
+    max_clip_ratio = float(th["clip_area_ratio"])
+    vp = _vp_label(snapshot)
+    scheme = str(snapshot.get("scheme", "light"))
+    issues: List[rep_mod.Issue] = []
+
+    for el in snapshot.get("elements", []):
+        if not el.get("visible") or el.get("sr_only") or el.get("char_count", 0) <= 0:
+            continue
+        style = el.get("style", {})
+        if style.get("has_scrollable_x_ancestor"):
+            continue
+        eff_clip = _effective_clip_for_element(el)
+        if eff_clip is None:
+            continue
+
+        line_rects = el.get("text_line_rects", [])
+        if not line_rects:
+            continue
+
+        worst_ratio = 0.0
+        for lr in line_rects:
+            area = _rect_area(lr)
+            if area <= 0.5:
+                continue
+            inter = _intersect_rects(lr, eff_clip)
+            inter_area = _rect_area(inter) if inter else 0.0
+            clipped_frac = max(0.0, (area - inter_area) / area)
+            if clipped_frac > worst_ratio:
+                worst_ratio = clipped_frac
+
+        is_ellipsis = (
+            style.get("text_overflow") == "ellipsis"
+            and style.get("white_space") in ("nowrap", "pre")
+            and (style.get("overflow_x") in ("hidden", "clip") or el.get("clip_rect") is not None)
+        )
+        # Also detect intentional ellipsis when scrollWidth exceeds clientWidth even if Range collapsed.
+        ellipsis_overflow = is_ellipsis and float(el.get("scroll_width", 0)) > float(el.get("client_width", 0)) + 1.0
+
+        if worst_ratio > max_clip_ratio or ellipsis_overflow:
+            if is_ellipsis:
+                sev, conf = _rule_meta(cfg, "text-truncated")
+                issues.append(
+                    rep_mod.Issue(
+                        type="text-truncated",
+                        severity=sev,
+                        confidence=conf,
+                        viewport=vp,
+                        scheme=scheme,
+                        selector=str(el["selector"]),
+                        text_snippet=str(el.get("text_snippet", "")),
+                        rect=el.get("rect"),
+                        measured=round(worst_ratio * 100.0, 1) if worst_ratio > 0 else "ellipsis",
+                        threshold=f"{round(max_clip_ratio * 100, 1)}%",
+                        message="Text is intentionally truncated with text-overflow: ellipsis.",
+                        fix_hint="Verify full text is reachable (e.g. tooltip, wrapping on mobile, or detail view).",
+                        document_order=int(el.get("index", 0)),
+                    )
+                )
+            else:
+                sev, conf = _rule_meta(cfg, "content-clipped")
+                issues.append(
+                    rep_mod.Issue(
+                        type="content-clipped",
+                        severity=sev,
+                        confidence=conf,
+                        viewport=vp,
+                        scheme=scheme,
+                        selector=str(el["selector"]),
+                        text_snippet=str(el.get("text_snippet", "")),
+                        rect=el.get("rect"),
+                        measured=f"{round(worst_ratio * 100.0, 1)}% clipped",
+                        threshold=f"<= {round(max_clip_ratio * 100.0, 1)}%",
+                        message=f"Text extends past its overflow-clipped container ({round(worst_ratio * 100.0, 1)}% clipped).",
+                        fix_hint="Replace fixed height/overflow: hidden with min-height, allow text wrapping, or add overflow-wrap: anywhere.",
+                        document_order=int(el.get("index", 0)),
+                    )
+                )
+    return issues
+
+
+def check_text_overlap(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod.Issue]:
+    """Detect overlapping text line rects from different elements using 100px spatial buckets."""
+    th = cfg["thresholds"]
+    err_ratio = float(th["overlap_error_ratio"])
+    min_area = float(th["overlap_min_area_px"])
+    vp = _vp_label(snapshot)
+    scheme = str(snapshot.get("scheme", "light"))
+
+    # Gather clipped-to-visible text line boxes keyed by element.
+    boxes: List[Tuple[int, Dict[str, Any], Dict[str, float]]] = []
+    for el in snapshot.get("elements", []):
+        if not el.get("visible") or el.get("sr_only") or el.get("char_count", 0) <= 0:
+            continue
+        eff_clip = _effective_clip_for_element(el)
+        idx = int(el.get("index", 0))
+        for lr in el.get("text_line_rects", []):
+            vis_lr = _intersect_rects(lr, eff_clip) if eff_clip is not None else lr
+            if vis_lr is None or _rect_area(vis_lr) < 2.0:
+                continue
+            boxes.append((idx, el, vis_lr))
+
+    bucket_size = 100.0
+    buckets: Dict[Tuple[int, int], List[int]] = {}
+    for b_idx, (_, _, r) in enumerate(boxes):
+        x0 = int(math.floor(r["x"] / bucket_size))
+        y0 = int(math.floor(r["y"] / bucket_size))
+        x1 = int(math.floor((r["x"] + r["width"]) / bucket_size))
+        y1 = int(math.floor((r["y"] + r["height"]) / bucket_size))
+        for bx in range(x0, x1 + 1):
+            for by in range(y0, y1 + 1):
+                buckets.setdefault((bx, by), []).append(b_idx)
+
+    seen_pairs: Set[Tuple[int, int]] = set()
+    worst_per_pair: Dict[Tuple[int, int], Tuple[float, Dict[str, Any], Dict[str, Any], Dict[str, float]]] = {}
+
+    for idxs in buckets.values():
+        if len(idxs) < 2:
+            continue
+        for i in range(len(idxs)):
+            a_pos = idxs[i]
+            el_a_idx, el_a, ra = boxes[a_pos]
+            for j in range(i + 1, len(idxs)):
+                b_pos = idxs[j]
+                el_b_idx, el_b, rb = boxes[b_pos]
+                if el_a_idx == el_b_idx:
+                    continue
+                pair_key = (min(el_a_idx, el_b_idx), max(el_a_idx, el_b_idx))
+                if pair_key in seen_pairs and pair_key not in worst_per_pair:
+                    continue
+                inter = _intersect_rects(ra, rb)
+                if inter is None:
+                    continue
+                inter_area = _rect_area(inter)
+                if inter_area < min_area:
+                    continue
+                # Require meaningful overlap on both axes (> 2px) to avoid font leading micro-touches.
+                if inter["width"] <= 2.0 or inter["height"] <= 2.0:
+                    continue
+                smaller = min(_rect_area(ra), _rect_area(rb))
+                if smaller <= 0:
+                    continue
+                ratio = inter_area / smaller
+                if ratio < 0.02:
+                    continue
+                seen_pairs.add(pair_key)
+                prev = worst_per_pair.get(pair_key)
+                if prev is None or ratio > prev[0]:
+                    # Report on the later element in DOM order (or first if clearer).
+                    later = el_b if el_b_idx > el_a_idx else el_a
+                    other = el_a if later is el_b else el_b
+                    worst_per_pair[pair_key] = (ratio, later, other, inter)
+
+    issues: List[rep_mod.Issue] = []
+    for pair_key in sorted(worst_per_pair.keys()):
+        ratio, target_el, other_el, inter = worst_per_pair[pair_key]
+        sev_override = "error" if ratio >= err_ratio else "warning"
+        sev, conf = _rule_meta(cfg, "text-overlap", severity_override=sev_override)
+        issues.append(
+            rep_mod.Issue(
+                type="text-overlap",
+                severity=sev,
+                confidence=conf,
+                viewport=vp,
+                scheme=scheme,
+                selector=str(target_el["selector"]),
+                text_snippet=str(target_el.get("text_snippet", "")),
+                rect=target_el.get("rect"),
+                measured=f"{round(ratio * 100.0, 1)}% overlap ({round(_rect_area(inter), 1)}px^2)",
+                threshold=f"< {round(err_ratio * 100.0, 1)}% (error)",
+                message=f"Text overlaps with {other_el['selector']} by {round(ratio * 100.0, 1)}% of the smaller line box.",
+                fix_hint="Remove rigid heights, negative margins, or overlapping absolute positioning so text blocks flow cleanly.",
+                document_order=int(target_el.get("index", 0)),
+            )
+        )
+    return issues
+
+
+def check_control_obscured(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod.Issue]:
+    """Detect interactive controls whose center point is covered by an unrelated element."""
+    vp = _vp_label(snapshot)
+    scheme = str(snapshot.get("scheme", "light"))
+    elements = snapshot.get("elements", [])
+    sev, conf = _rule_meta(cfg, "control-obscured")
+    issues: List[rep_mod.Issue] = []
+
+    for ht in snapshot.get("hit_tests", []):
+        if ht.get("is_self_or_related", True):
+            continue
+        idx = int(ht.get("element_index", -1))
+        el = elements[idx] if 0 <= idx < len(elements) else None
+        if el is not None and (not el.get("visible") or el.get("disabled")):
+            continue
+        top_sel = str(ht.get("topmost_selector", "unknown"))
+        sel = str(ht.get("selector", ""))
+        issues.append(
+            rep_mod.Issue(
+                type="control-obscured",
+                severity=sev,
+                confidence=conf,
+                viewport=vp,
+                scheme=scheme,
+                selector=sel,
+                text_snippet=str(el.get("text_snippet", "")) if el else "",
+                rect=el.get("rect") if el else None,
+                measured=f"covered by {top_sel}",
+                threshold="unobscured hit test at center",
+                message=f"Control center is covered by {top_sel} and cannot be clicked cleanly.",
+                fix_hint="Adjust z-index, layout spacing, or dismiss overlapping banners/overlays so the control is exposed.",
+                document_order=idx if idx >= 0 else 0,
+            )
+        )
+    return issues
+
+
+def _circle_intersects_rect(cx: float, cy: float, radius: float, rect: Dict[str, float]) -> bool:
+    rx = float(rect["x"])
+    ry = float(rect["y"])
+    rw = float(rect["width"])
+    rh = float(rect["height"])
+    closest_x = max(rx, min(cx, rx + rw))
+    closest_y = max(ry, min(cy, ry + rh))
+    dx = cx - closest_x
+    dy = cy - closest_y
+    return (dx * dx + dy * dy) < (radius * radius - 1e-6)
+
+
+def _passes_wcag_spacing_exception(
+    target_idx: int,
+    targets: Sequence[Tuple[int, Dict[str, Any]]],
+    min_size: float = 24.0,
+) -> bool:
+    """Implement WCAG 2.2 SC 2.5.8 Target Size (Minimum) Spacing exception exactly.
+
+    A 24px diameter circle (radius 12px) centered on the undersized target's bounding
+    box must not intersect any other target's bounding box OR any other undersized
+    target's 24px diameter circle.
+    """
+    radius = min_size / 2.0
+    t_el = targets[target_idx][1]
+    tr = t_el["rect"]
+    cx = float(tr["x"]) + float(tr["width"]) / 2.0
+    cy = float(tr["y"]) + float(tr["height"]) / 2.0
+
+    for other_pos, (_, u_el) in enumerate(targets):
+        if other_pos == target_idx:
+            continue
+        ur = u_el["rect"]
+        uw = float(ur["width"])
+        uh = float(ur["height"])
+        if _circle_intersects_rect(cx, cy, radius, ur):
+            return False
+        if uw < min_size or uh < min_size:
+            ucx = float(ur["x"]) + uw / 2.0
+            ucy = float(ur["y"]) + uh / 2.0
+            dx = cx - ucx
+            dy = cy - ucy
+            if (dx * dx + dy * dy) < (min_size * min_size - 1e-6):
+                return False
+    return True
+
+
+def check_tap_targets(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod.Issue]:
+    """Check interactive tap-target sizes on touch viewports (width <= 1024)."""
+    th = cfg["thresholds"]
+    vp_info = snapshot.get("viewport", {})
+    vp_width = float(vp_info.get("width", 0.0))
+    if vp_width > float(th["touch_viewport_max_width"]):
+        return []
+
+    err_px = float(th["tap_target_error_px"])
+    warn_px = float(th["tap_target_warning_px"])
+    vp = _vp_label(snapshot)
+    scheme = str(snapshot.get("scheme", "light"))
+
+    targets: List[Tuple[int, Dict[str, Any]]] = []
+    for el in snapshot.get("elements", []):
+        if not el.get("interactive") or not el.get("visible") or el.get("sr_only") or el.get("disabled"):
+            continue
+        if el.get("inline_in_text"):
+            continue
+        r = el.get("rect") or {}
+        if float(r.get("width", 0.0)) <= 0 or float(r.get("height", 0.0)) <= 0:
+            continue
+        targets.append((int(el.get("index", 0)), el))
+
+    issues: List[rep_mod.Issue] = []
+    for t_pos, (el_idx, el) in enumerate(targets):
+        r = el["rect"]
+        w = float(r["width"])
+        h = float(r["height"])
+        min_dim = min(w, h)
+        if w >= warn_px and h >= warn_px:
+            continue
+
+        below_24 = w < err_px or h < err_px
+        spacing_ok = False
+        if below_24:
+            spacing_ok = _passes_wcag_spacing_exception(t_pos, targets, min_size=err_px)
+
+        if below_24 and not spacing_ok:
+            sev, conf = _rule_meta(cfg, "tap-target-small", severity_override="error")
+            msg = f"Touch target is {round(w, 1)}x{round(h, 1)}px (< {int(err_px)}x{int(err_px)}px minimum without 24px spacing clearance)."
+            thresh = f">= {int(err_px)}x{int(err_px)}px (recommended {int(warn_px)}x{int(warn_px)}px)"
+        else:
+            sev, conf = _rule_meta(cfg, "tap-target-small", severity_override="warning")
+            extra = " (passes 24px spacing exception, but below 44px comfort target)" if below_24 else ""
+            msg = f"Touch target is {round(w, 1)}x{round(h, 1)}px (< {int(warn_px)}x{int(warn_px)}px recommended){extra}."
+            thresh = f">= {int(warn_px)}x{int(warn_px)}px"
+
+        issues.append(
+            rep_mod.Issue(
+                type="tap-target-small",
+                severity=sev,
+                confidence=conf,
+                viewport=vp,
+                scheme=scheme,
+                selector=str(el["selector"]),
+                text_snippet=str(el.get("text_snippet", "")),
+                rect=r,
+                measured=f"{round(w, 1)}x{round(h, 1)}px",
+                threshold=thresh,
+                message=msg,
+                fix_hint="Increase padding or min-width/min-height to at least 44x44px (minimum 24x24px with spacing).",
+                reference="WCAG 2.5.8",
+                document_order=el_idx,
+            )
+        )
+    return issues
+
+
+def check_viewport_meta(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod.Issue]:
+    """Flag missing or non-responsive viewport meta on mobile viewports."""
+    th = cfg["thresholds"]
+    vp_info = snapshot.get("viewport", {})
+    doc = snapshot.get("document", {})
+    emulated_w = float(vp_info.get("width", 0.0))
+    if emulated_w <= 0 or emulated_w > float(th["mobile_viewport_max_width"]):
+        return []
+
+    inner_w = float(vp_info.get("inner_width", emulated_w))
+    tol = float(th["viewport_meta_tolerance_px"])
+    if inner_w > emulated_w + tol:
+        sev, conf = _rule_meta(cfg, "viewport-meta-missing")
+        return [
+            rep_mod.Issue(
+                type="viewport-meta-missing",
+                severity=sev,
+                confidence=conf,
+                viewport=_vp_label(snapshot),
+                scheme=str(snapshot.get("scheme", "light")),
+                selector="head",
+                text_snippet="",
+                rect=None,
+                measured=f"innerWidth={int(round(inner_w))}px",
+                threshold=f"<= {int(round(emulated_w + tol))}px",
+                message=f"Mobile viewport lays out as desktop ({int(round(inner_w))}px wide on a {int(round(emulated_w))}px screen).",
+                fix_hint="Add <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"> inside <head>.",
+                reference="WCAG 1.4.10",
+                document_order=0,
+            )
+        ]
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+def analyze(
+    snapshot: Dict[str, Any],
+    cfg: Optional[Dict[str, Any]] = None,
+    *,
+    return_suppressed: bool = False,
+) -> Any:
+    """Run all enabled analyzers on a single DOM snapshot.
+
+    Returns list[Issue] by default, or (list[Issue], list[suppressed_dict]) when
+    return_suppressed=True.
+    """
+    resolved_cfg = cfg if cfg is not None else cfg_mod.default_config()
+    invalid_sup_issues, inline_map, config_ignores = _collect_suppressions(snapshot, resolved_cfg)
+
+    raw_issues: List[rep_mod.Issue] = []
+    raw_issues.extend(invalid_sup_issues)
+    raw_issues.extend(check_overflow(snapshot, resolved_cfg))
+    raw_issues.extend(check_content_clipped(snapshot, resolved_cfg))
+    raw_issues.extend(check_text_overlap(snapshot, resolved_cfg))
+    raw_issues.extend(check_control_obscured(snapshot, resolved_cfg))
+    raw_issues.extend(check_tap_targets(snapshot, resolved_cfg))
+    raw_issues.extend(check_viewport_meta(snapshot, resolved_cfg))
+
+    kept, suppressed = _apply_suppressions(raw_issues, snapshot, resolved_cfg, inline_map, config_ignores)
+    if return_suppressed:
+        return kept, suppressed
+    return kept
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="analyzers.py",
+        description="Analyze a saved ui-visual-qa DOM snapshot JSON file offline (no browser required).",
+        epilog=(
+            "Examples:\n"
+            "  python analyzers.py --snapshot tests/fixtures/snapshots/overflow_table.json\n"
+            "  python analyzers.py --snapshot snap.json --no-suppress --json"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("--snapshot", required=True, help="Path to snapshot JSON (or browser.py output JSON)")
+    parser.add_argument("--config", help="Optional uiqa.config.json path")
+    parser.add_argument("--no-suppress", action="store_true", help="Disable suppressions")
+    parser.add_argument("--fail-on", default="error", choices=("error", "warning", "never"), help="Exit 1 threshold")
+    parser.add_argument("--json", action="store_true", dest="as_json", help="Print full JSON report")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        cfg = cfg_mod.load_config(args.config, no_suppress=args.no_suppress)
+        raw = json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+    except (cfg_mod.ConfigError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(f"Error: {exc}\nSTATUS: ERROR", file=sys.stderr)
+        return 2
+
+    snapshots: List[Dict[str, Any]] = []
+    if isinstance(raw, dict) and "runs" in raw:
+        for run in raw.get("runs", []):
+            if run.get("snapshot"):
+                snapshots.append(run["snapshot"])
+    elif isinstance(raw, dict) and "elements" in raw:
+        snapshots.append(raw)
+    else:
+        print("Error: Input JSON is neither a snapshot nor a browser run bundle.\nSTATUS: ERROR", file=sys.stderr)
+        return 2
+
+    all_issues: List[rep_mod.Issue] = []
+    all_suppressed: List[Dict[str, Any]] = []
+    for snap in snapshots:
+        kept, sup = analyze(snap, cfg, return_suppressed=True)
+        all_issues.extend(kept)
+        all_suppressed.extend(sup)
+
+    rep = rep_mod.build_report(all_issues, all_suppressed, target=args.snapshot, no_suppress=args.no_suppress)
+    if args.as_json:
+        print(json.dumps(rep, indent=2))
+    else:
+        print(rep_mod.format_report_summary(rep))
+
+    counts = rep["summary"]["counts_by_severity"]
+    if args.fail_on == "error" and counts.get("error", 0) > 0:
+        return 1
+    if args.fail_on == "warning" and (counts.get("error", 0) > 0 or counts.get("warning", 0) > 0):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

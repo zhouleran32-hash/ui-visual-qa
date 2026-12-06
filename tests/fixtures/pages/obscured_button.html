@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Obscured Button Fixture</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; }
+    .wrap { position: relative; width: 260px; height: 90px; }
+    #submit-btn {
+      width: 180px;
+      height: 48px;
+      font-size: 16px;
+      background: #1d4ed8;
+      color: #ffffff;
+      border: none;
+    }
+    #blocking-banner {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 240px;
+      height: 60px;
+      background: rgba(17, 24, 39, 0.9);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="wrap">
+      <button id="submit-btn" type="button">Submit Order</button>
+      <div id="blocking-banner">Promo overlay blocking clicks</div>
+    </div>
+  </main>
+</body>
+</html>

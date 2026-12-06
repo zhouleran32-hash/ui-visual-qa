@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clipped Text Fixture</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; }
+    .clip-box {
+      width: 120px;
+      height: 18px;
+      overflow: hidden;
+      font-size: 16px;
+      line-height: 1.5;
+      border: 1px solid #d1d5db;
+    }
+    .clip-text {
+      white-space: nowrap;
+      margin: 0;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Clipped Box</h1>
+    <div class="clip-box">
+      <p id="clipped-copy" class="clip-text">This long label gets brutally sliced off inside a 120px overflow hidden box.</p>
+    </div>
+  </main>
+</body>
+</html>

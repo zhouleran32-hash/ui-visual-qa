@@ -37,3 +37,6 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **2026-12-06 (M2):**
   - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (22 tests in 7.878s; browser tests ran against bundled Chromium `159.0.8154.6`).
   - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=1)** (21 passed, 1 skipped loudly because Playwright is absent in system Python 3.9.6).
+- **2026-12-06 (M3):**
+  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (29 tests in 16.785s; Batch 1 browser fixtures ran against Chromium `159.0.8154.6`).
+  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=2)** (27 passed, 2 browser tests skipped cleanly).
