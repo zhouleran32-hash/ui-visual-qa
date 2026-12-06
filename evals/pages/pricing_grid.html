@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pricing Comparison</title>
+  <style>
+    body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; }
+    .plans { width: 760px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .plan { border: 1px solid #cbd5e1; padding: 4px; background: #f8fafc; }
+    .note { color: #aaaaaa; font-size: 11px; }
+    .toggle-btn { width: 18px; height: 18px; padding: 0; border: none; background: #2563eb; color: #fff; }
+  </style>
+</head>
+<body>
+  <main>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h1 style="margin:0;">Plans &amp; Pricing</h1>
+      <div style="display:flex; gap:2px;">
+        <button class="toggle-btn" type="button">M</button>
+        <button class="toggle-btn" type="button">Y</button>
+      </div>
+    </div>
+    <section class="plans">
+      <article class="plan"><h2>Starter</h2><p>$19/mo</p><p class="note">Includes email support and weekly summaries for small teams.</p></article>
+      <article class="plan"><h2>Growth</h2><p>$49/mo</p><p class="note">Includes SSO, custom domains, and automated audit logs.</p></article>
+      <article class="plan"><h2>Enterprise</h2><p>$149/mo</p><p class="note">Includes dedicated support and custom data residency.</p></article>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# Commands documented across SKILL.md, README.md, and references/examples.md.
+# Format: <requires_browser: true|false> | <expected_exit_codes comma-separated> | <command using {PYTHON} and {OUT}>
+false | 1 | {PYTHON} skills/ui-visual-qa/scripts/colorlib.py --fg "#888888" --bg "#ffffff" --target 4.5
+false | 1 | {PYTHON} skills/ui-visual-qa/scripts/analyzers.py --snapshot tests/fixtures/snapshots/masked_overflow.json
+false | 0 | {PYTHON} tools/validate_skill.py skills/ui-visual-qa
+true  | 0 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py env
+true  | 0 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py selftest
+true  | 1 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py audit examples/demo-before.html --out {OUT}/demo-before --settle-ms 20
+true  | 0 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py audit examples/demo-after.html --out {OUT}/demo-after --settle-ms 20
+true  | 0 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py compare {OUT}/demo-before/report.json {OUT}/demo-after/report.json
+true  | 1 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py audit tests/fixtures/pages/dark_only_contrast.html --viewports 375x812 --schemes light,dark --no-screenshots --settle-ms 20 --out {OUT}/ex-dark
+true  | 1 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py audit tests/fixtures/pages/suppressed_no_reason.html --viewports 320x640 --schemes light --no-screenshots --settle-ms 20 --out {OUT}/ex-sup

@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {
+      "id": "pricing_grid",
+      "page": "evals/pages/pricing_grid.html",
+      "prompt": "Make this pricing page work well on phones and be easy to read in light and dark mode. Do not remove content."
+    },
+    {
+      "id": "checkout_form",
+      "page": "evals/pages/checkout_form.html",
+      "prompt": "Make this checkout form easy to read and tap on phones so every control is clickable. Do not remove content."
+    },
+    {
+      "id": "article_reader",
+      "page": "evals/pages/article_reader.html",
+      "prompt": "Make this article comfortable to read on phones and wide desktop monitors. Do not remove content."
+    },
+    {
+      "id": "team_directory",
+      "page": "evals/pages/team_directory.html",
+      "prompt": "Fix layout clipping, text overlap, and stretched images on mobile and desktop. Do not remove content."
+    },
+    {
+      "id": "analytics_portal",
+      "page": "evals/pages/analytics_portal.html",
+      "prompt": "Make this portal responsive on phones without cutting off content, and make dark mode readable. Do not remove content."
+    },
+    {
+      "id": "event_schedule",
+      "page": "evals/pages/event_schedule.html",
+      "prompt": "Improve spacing, heading grouping, and card readability across screen sizes. Do not remove content."
+    },
+    {
+      "id": "docs_sidebar",
+      "page": "evals/pages/docs_sidebar.html",
+      "prompt": "Make pagination controls touch-friendly and ensure no content stays hidden under the fixed bar. Do not remove content."
+    },
+    {
+      "id": "landing_hero",
+      "page": "evals/pages/landing_hero.html",
+      "prompt": "Fix broken media, readability, contrast in both light and dark mode, and mobile tap targets. Do not remove content."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Engineering Notes</title>
+  <style>
+    body { margin: 0; padding: 24px; font-family: Georgia, serif; background: #ffffff; color: #1f2937; font-size: 16px; line-height: 1.05; }
+    p { width: 100%; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Distributed Queue Backpressure</h1>
+    <p>Queues stabilize bursty workloads only when producers respect bounded memory and downstream consumers signal saturation promptly across network boundaries without spinning unbounded retry loops that amplify latency spikes during partial outages across availability zones.</p>
+    <p>Operators should measure queue depth alongside tail latency so slow consumers trigger early admission control instead of silently exhausting worker pools and dropping health check responses under sustained load.</p>
+  </main>
+</body>
+</html>

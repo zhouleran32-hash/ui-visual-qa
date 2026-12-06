@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Checkout Form</title>
+  <style>
+    body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; }
+    .field { margin-bottom: 12px; }
+    label { display: block; font-size: 10px; color: #9ca3af; }
+    input { width: 100%; padding: 4px; font-size: 16px; border: 1px solid #cbd5e1; }
+    .promo-sticky { position: sticky; bottom: 0; background: #1e293b; color: #fff; padding: 14px; }
+    .submit-wrap { position: relative; }
+    .overlay-badge { position: absolute; top: 0; left: 0; width: 220px; height: 46px; background: rgba(29,78,216,0.9); color: #fff; display: flex; align-items: center; justify-content: center; }
+    button[type="submit"] { width: 180px; height: 44px; background: #0f172a; color: #fff; border: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Complete Order</h1>
+    <form>
+      <div class="field"><label for="full-name">Full name</label><input id="full-name" type="text" value="Alex Rivera"></div>
+      <div class="field"><label for="email-addr">Receipt email</label><input id="email-addr" type="email" value="orders@example.com"></div>
+      <div class="submit-wrap">
+        <button type="submit">Pay $49.00</button>
+        <div class="overlay-badge">Express checkout active</div>
+      </div>
+    </form>
+  </main>
+</body>
+</html>
