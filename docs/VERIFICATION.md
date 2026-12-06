@@ -46,3 +46,6 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **2026-12-06 (M5):**
   - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (42 tests in 46.356s; `serve.py`, `uiqa.py`, annotated fold/tile PNGs, `compare`, `--steps`, `--check-focus`, and `selftest` verified against Chromium `159.0.8154.6`).
   - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=6)** (36 offline tests passed on Python 3.9.6, 6 browser tests skipped loudly).
+- **2026-12-06 (M6):**
+  - `examples/demo-before.html` -> `examples/demo-after.html`: `6 errors, 5 warnings, 0 info` -> `0 errors, 0 warnings, 0 info` (`compare`: 92 occurrences resolved, 0 new, 0 unchanged, exit 0).
+  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (42 tests in 45.348s).

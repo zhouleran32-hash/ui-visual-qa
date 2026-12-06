@@ -244,6 +244,15 @@ def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mo
         return []
 
     elements = snapshot.get("elements", [])
+    def _inside_fixed(el_item: Dict[str, Any]) -> bool:
+        cur: Optional[Dict[str, Any]] = el_item
+        while cur is not None:
+            if cur.get("style", {}).get("position") == "fixed":
+                return True
+            p_idx = cur.get("parent_index")
+            cur = elements[p_idx] if p_idx is not None and 0 <= p_idx < len(elements) else None
+        return False
+
     offenders: List[Tuple[float, Dict[str, Any]]] = []
     for el in elements:
         if not el.get("visible") or el.get("sr_only"):
@@ -252,7 +261,7 @@ def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mo
         if tag in ("html", "body"):
             continue
         style = el.get("style", {})
-        if style.get("position") == "fixed":
+        if _inside_fixed(el):
             continue
         if style.get("has_scrollable_x_ancestor"):
             # Clipped inside a scrollable wrapper; check wrapper bounds instead.
@@ -445,22 +454,37 @@ def check_text_overlap(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[re
     vp = _vp_label(snapshot)
     scheme = str(snapshot.get("scheme", "light"))
 
+    # Track nearest fixed/sticky ancestor with a visible background so opaque fixed bars
+    # floating over scrolling flow text are not falsely flagged as text-on-text overlap.
+    elements_all = snapshot.get("elements", [])
+
+    def _opaque_fixed_ancestor(el_item: Dict[str, Any]) -> Optional[int]:
+        cur: Optional[Dict[str, Any]] = el_item
+        while cur is not None:
+            pos = cur.get("style", {}).get("position", "static")
+            if pos in ("fixed", "sticky") and cur.get("style", {}).get("has_visible_background"):
+                return int(cur.get("index", -1))
+            p_idx = cur.get("parent_index")
+            cur = elements_all[p_idx] if p_idx is not None and 0 <= p_idx < len(elements_all) else None
+        return None
+
     # Gather clipped-to-visible text line boxes keyed by element.
-    boxes: List[Tuple[int, Dict[str, Any], Dict[str, float]]] = []
-    for el in snapshot.get("elements", []):
+    boxes: List[Tuple[int, Dict[str, Any], Dict[str, float], Optional[int]]] = []
+    for el in elements_all:
         if not el.get("visible") or el.get("sr_only") or el.get("char_count", 0) <= 0:
             continue
         eff_clip = _effective_clip_for_element(el)
         idx = int(el.get("index", 0))
+        fixed_anc = _opaque_fixed_ancestor(el)
         for lr in el.get("text_line_rects", []):
             vis_lr = _intersect_rects(lr, eff_clip) if eff_clip is not None else lr
             if vis_lr is None or _rect_area(vis_lr) < 2.0:
                 continue
-            boxes.append((idx, el, vis_lr))
+            boxes.append((idx, el, vis_lr, fixed_anc))
 
     bucket_size = 100.0
     buckets: Dict[Tuple[int, int], List[int]] = {}
-    for b_idx, (_, _, r) in enumerate(boxes):
+    for b_idx, (_, _, r, _) in enumerate(boxes):
         x0 = int(math.floor(r["x"] / bucket_size))
         y0 = int(math.floor(r["y"] / bucket_size))
         x1 = int(math.floor((r["x"] + r["width"]) / bucket_size))
@@ -477,11 +501,13 @@ def check_text_overlap(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[re
             continue
         for i in range(len(idxs)):
             a_pos = idxs[i]
-            el_a_idx, el_a, ra = boxes[a_pos]
+            el_a_idx, el_a, ra, fixed_a = boxes[a_pos]
             for j in range(i + 1, len(idxs)):
                 b_pos = idxs[j]
-                el_b_idx, el_b, rb = boxes[b_pos]
+                el_b_idx, el_b, rb, fixed_b = boxes[b_pos]
                 if el_a_idx == el_b_idx:
+                    continue
+                if fixed_a != fixed_b:
                     continue
                 pair_key = (min(el_a_idx, el_b_idx), max(el_a_idx, el_b_idx))
                 if pair_key in seen_pairs and pair_key not in worst_per_pair:
@@ -1552,16 +1578,18 @@ def check_blank_and_empty_regions(snapshot: Dict[str, Any], cfg: Dict[str, Any])
     band_px = float(grid.get("band_px", 25.0))
     total_h = float(grid.get("total_height", 0.0))
     inner_h = float(snapshot.get("viewport", {}).get("inner_height", 0.0))
-    meta_ok = bool(snapshot.get("document", {}).get("viewport_meta_present", True))
+    doc = snapshot.get("document", {})
+    meta_ok = bool(doc.get("viewport_meta_present", True))
+    has_horiz_overflow = float(doc.get("scroll_width", 0.0)) > float(doc.get("client_width", 0.0)) + float(th["overflow_tolerance_px"])
 
     for band in grid.get("empty_bands", []):
         bh = float(band.get("height", 0.0))
         y0 = float(band.get("y_start", 0.0))
         y1 = float(band.get("y_end", 0.0))
         # Ignore empty space after the end of a short page that simply fits inside the viewport
-        # (or zoomed mobile fallback where innerHeight is inflated).
+        # (or mobile layout-viewport inflation caused by missing viewport meta / horizontal overflow).
         is_trailing = y1 >= total_h - band_px
-        if is_trailing and (y1 <= inner_h + 2.0 or not meta_ok):
+        if is_trailing and (y1 <= inner_h + 2.0 or not meta_ok or has_horiz_overflow):
             continue
         if bh >= min_empty_h:
             sev, conf = _rule_meta(cfg, "large-empty-region")
