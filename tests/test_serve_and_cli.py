@@ -10,7 +10,7 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from tests.helpers import PAGES_DIR, SCRIPTS_DIR, skip_if_no_browser
+from tests.helpers import SCRIPTS_DIR, skip_if_no_browser
 
 import serve  # noqa: E402
 import uiqa  # noqa: E402

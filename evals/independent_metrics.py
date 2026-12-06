@@ -12,7 +12,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Sequence
 
 _IMPORTANT_RE = re.compile(r"!\s*important\b", re.IGNORECASE)
 

@@ -5,12 +5,10 @@ from __future__ import annotations
 import decimal
 import fractions
 import json
-import math
 import random
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 
 from tests.helpers import SCRIPTS_DIR
 

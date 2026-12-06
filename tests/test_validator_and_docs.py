@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
 
 from tests.helpers import REPO_ROOT, SCRIPTS_DIR, SKILL_DIR, skip_if_no_browser
 

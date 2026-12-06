@@ -682,7 +682,6 @@ def check_tap_targets(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep
         r = el["rect"]
         w = float(r["width"])
         h = float(r["height"])
-        min_dim = min(w, h)
         if w >= warn_px and h >= warn_px:
             continue
 

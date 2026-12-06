@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,7 +12,6 @@ from tests.test_analyzers_batch1 import _make_base_snapshot, _make_el
 import analyzers  # noqa: E402
 import browser  # noqa: E402
 import config  # noqa: E402
-import report  # noqa: E402
 import serve  # noqa: E402
 import uiqa  # noqa: E402
 
