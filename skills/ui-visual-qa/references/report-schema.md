@@ -25,6 +25,7 @@ Produced per `(viewport, scheme)` run inside Chromium:
 - `coverage_grid`: `{ band_px, total_height, empty_bands[] }`
 - `events` (attached by `browser.py`): `{ console_errors[], page_errors[], request_failed[], http_errors[] }`
 - `focus_checks[]` (when `--check-focus`): `{ selector, text_snippet, rect, has_visible_focus, focused_outline, focused_box_shadow }`
+- `frames[]`: recursively probed visible `<iframe>` entries (`frame_selector`, `frame_element_index`, `accessible`, `reason`, `frame_rect`, `content_rect`, `scroll_x`, `scroll_y`, `snapshot` or `null` when cross-origin/blocked)
 
 ## 2. Report (`report.json`)
 
@@ -35,7 +36,7 @@ Produced per `(viewport, scheme)` run inside Chromium:
 - `viewports[]`, `schemes[]`, `dark_mode_no_difference`, `no_suppress`, `browser_launches`
 - `summary`: `{ total_issues, counts_by_severity: {error, warning, info}, counts_by_viewport, suppressed_count }`
 - `issues[]`: merged & ranked (`error` -> `warning` -> `info`, then viewports affected desc, then document order):
-  - `id` (`#1`, `#2`, ...), `fingerprint` (16-char SHA-256 hex), `type`, `severity`, `confidence`, `selector`, `text_snippet`, `viewport`, `scheme`, `viewports[]`, `schemes[]`, `viewport_count`, `rect`, `measured`, `threshold`, `message`, `fix_hint`, `reference`, `screenshot`, `occurrences[]` (each holding per-(viewport, scheme) exact `fingerprint = sha256(type, selector, viewport, scheme)`)
+  - `id` (`#1`, `#2`, ...), `fingerprint` (16-char SHA-256 hex), `type`, `severity`, `confidence`, `selector` (same-origin iframe findings use `frame >> child` notation), `text_snippet`, `viewport`, `scheme`, `viewports[]`, `schemes[]`, `viewport_count`, `rect`, `measured`, `threshold`, `message`, `fix_hint`, `reference`, `screenshot`, `occurrences[]` (each holding per-(viewport, scheme) exact `fingerprint = sha256(type, selector, viewport, scheme)`)
 - `suppressed[]`: `{ type, severity, selector, viewport, scheme, reason, source }`
 - `runs[]`, `screenshots[]`, `files`, `coverage` (`{ focus_checked, steps_executed }`)
 

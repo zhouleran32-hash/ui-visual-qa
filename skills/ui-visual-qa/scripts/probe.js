@@ -8,13 +8,10 @@
 (options) => {
   const opts = options || {};
   const maxElements = Number.isFinite(opts.maxElements) ? opts.maxElements : 6000;
+  const maxFrames = Number.isFinite(opts.maxFrames) ? opts.maxFrames : 10;
+  const maxFrameDepth = Number.isFinite(opts.maxFrameDepth) ? opts.maxFrameDepth : 3;
   const maxHitTests = 250;
   const maxLineRects = 20;
-  const docEl = document.documentElement;
-  const body = document.body;
-
-  const origScrollX = window.scrollX || window.pageXOffset || 0;
-  const origScrollY = window.scrollY || window.pageYOffset || 0;
 
   // Offscreen 1x1 canvas used to normalize exotic CSS colors (oklch, lab, color(), names)
   // into standard sRGB rgba(...) strings that pure Python can parse deterministically.
@@ -80,91 +77,25 @@
     return String(str).replace(/[^a-zA-Z0-9_-]/g, (ch) => "\\" + ch);
   }
 
-  // Generate a unique, readable CSS selector up to 4 levels deep.
-  const selectorCache = new WeakMap();
-  function buildUniqueSelector(el) {
-    if (!el || el.nodeType !== 1) return "";
-    if (selectorCache.has(el)) return selectorCache.get(el);
+  const BLOCK_TAGS = new Set([
+    "p", "div", "li", "blockquote", "td", "th", "dd", "dt",
+    "h1", "h2", "h3", "h4", "h5", "h6", "article", "section",
+    "figcaption", "main", "aside", "header", "footer", "nav", "pre"
+  ]);
 
-    if (el === docEl) {
-      selectorCache.set(el, "html");
-      return "html";
-    }
-    if (el === body) {
-      selectorCache.set(el, "body");
-      return "body";
-    }
-
-    if (el.id) {
-      const idSel = "#" + cssEscapeIdent(el.id);
-      try {
-        if (document.querySelectorAll(idSel).length === 1) {
-          selectorCache.set(el, idSel);
-          return idSel;
-        }
-      } catch (_e) {
-        // Fall through to path selector
+  // Merge consecutive line rects that share nearly the same vertical Y band to count visual lines accurately.
+  function countVisualLines(rects) {
+    if (!rects.length) return 0;
+    const ys = rects.map((r) => r.y).sort((a, b) => a - b);
+    let lines = 1;
+    let lastY = ys[0];
+    for (let k = 1; k < ys.length; k++) {
+      if (ys[k] - lastY > 3) {
+        lines++;
+        lastY = ys[k];
       }
     }
-
-    const parts = [];
-    let cur = el;
-    let depth = 0;
-    while (cur && cur.nodeType === 1 && cur !== docEl && depth < 4) {
-      if (cur.id && depth > 0) {
-        const idSel = "#" + cssEscapeIdent(cur.id);
-        try {
-          if (document.querySelectorAll(idSel).length === 1) {
-            parts.unshift(idSel);
-            break;
-          }
-        } catch (_e) {
-          // Ignore malformed ID
-        }
-      }
-
-      const tag = cur.tagName.toLowerCase();
-      let part = tag;
-      if (cur.classList && cur.classList.length > 0) {
-        const classes = Array.from(cur.classList)
-          .filter((c) => c && !c.startsWith("uiqa-"))
-          .slice(0, 2)
-          .map((c) => "." + cssEscapeIdent(c));
-        part += classes.join("");
-      }
-
-      const parent = cur.parentElement;
-      if (parent && cur !== body) {
-        let sameTagCount = 0;
-        let nthIndex = 0;
-        for (const sib of parent.children) {
-          if (sib.tagName === cur.tagName) {
-            sameTagCount++;
-            if (sib === cur) nthIndex = sameTagCount;
-          }
-        }
-        if (sameTagCount > 1) {
-          part += `:nth-of-type(${nthIndex})`;
-        }
-      }
-
-      parts.unshift(part);
-      const candidate = parts.join(" > ");
-      try {
-        if (document.querySelectorAll(candidate).length === 1) {
-          selectorCache.set(el, candidate);
-          return candidate;
-        }
-      } catch (_e) {
-        // Continue climbing
-      }
-      cur = cur.parentElement;
-      depth++;
-    }
-
-    const finalSel = parts.join(" > ");
-    selectorCache.set(el, finalSel);
-    return finalSel;
+    return lines;
   }
 
   function cleanText(str, maxLen = 60) {
@@ -198,7 +129,7 @@
     };
   }
 
-  function isScreenReaderOnly(el, style, rect) {
+  function isScreenReaderOnly(el, style, rect, docEl, win) {
     const clip = style.clip || "";
     const clipPath = style.clipPath || "";
     if (clip === "rect(0px, 0px, 0px, 0px)" || clip === "rect(1px, 1px, 1px, 1px)") {
@@ -217,7 +148,7 @@
       if (rect.x + rect.width <= 0 || rect.y + rect.height <= 0) {
         return true;
       }
-      if (rect.x > (docEl.clientWidth || window.innerWidth) + 2000) {
+      if (rect.x > (docEl.clientWidth || win.innerWidth) + 2000) {
         return true;
       }
     }
@@ -242,11 +173,11 @@
   }
 
   // Check if an inline interactive element sits inside running prose text (WCAG 2.5.8 Inline exception).
-  function isInlineInRunningText(el, style) {
+  function isInlineInRunningText(el, style, body, docEl, styleOf) {
     if (!style.display.startsWith("inline")) return false;
     let cur = el.parentElement;
     while (cur && cur !== body && cur !== docEl) {
-      const cStyle = getComputedStyle(cur);
+      const cStyle = styleOf(cur);
       const tag = cur.tagName.toLowerCase();
       if (
         cStyle.display === "block" ||
@@ -287,62 +218,158 @@
     return false;
   }
 
-  const sx = origScrollX;
-  const sy = origScrollY;
+  function probeDocument(win, doc, depth, budget, inheritedBgLayers) {
+    const docEl = doc && doc.documentElement;
+    const body = doc && doc.body;
+    if (!win || !doc || !docEl) return null;
 
-  const elements = [];
-  const domList = [];
-  const elToIndex = new Map();
-  let truncated = false;
-  let totalSeen = 0;
+    const styleOf = (node) => win.getComputedStyle(node);
+    const origScrollX = win.scrollX || win.pageXOffset || 0;
+    const origScrollY = win.scrollY || win.pageYOffset || 0;
+    const sx = origScrollX;
+    const sy = origScrollY;
 
-  // Walk DOM in pre-order so parent_index is always defined before child_index.
-  const stack = [docEl];
-  const rawNodes = [];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    totalSeen++;
-    if (rawNodes.length < maxElements) {
-      const idx = rawNodes.length;
-      elToIndex.set(node, idx);
-      rawNodes.push(node);
-    } else {
-      truncated = true;
+    // Generate a unique, readable CSS selector up to 4 levels deep inside this document.
+    const selectorCache = new WeakMap();
+    function buildUniqueSelector(el) {
+      if (!el || el.nodeType !== 1) return "";
+      if (selectorCache.has(el)) return selectorCache.get(el);
+
+      if (el === docEl) {
+        selectorCache.set(el, "html");
+        return "html";
+      }
+      if (el === body) {
+        selectorCache.set(el, "body");
+        return "body";
+      }
+
+      if (el.id) {
+        const idSel = "#" + cssEscapeIdent(el.id);
+        try {
+          if (doc.querySelectorAll(idSel).length === 1) {
+            selectorCache.set(el, idSel);
+            return idSel;
+          }
+        } catch (_e) {
+          // Fall through to path selector
+        }
+      }
+
+      const parts = [];
+      let cur = el;
+      let hop = 0;
+      while (cur && cur.nodeType === 1 && cur !== docEl && hop < 4) {
+        if (cur.id && hop > 0) {
+          const idSel = "#" + cssEscapeIdent(cur.id);
+          try {
+            if (doc.querySelectorAll(idSel).length === 1) {
+              parts.unshift(idSel);
+              break;
+            }
+          } catch (_e) {
+            // Ignore malformed ID
+          }
+        }
+
+        const tag = cur.tagName.toLowerCase();
+        let part = tag;
+        if (cur.classList && cur.classList.length > 0) {
+          const classes = Array.from(cur.classList)
+            .filter((c) => c && !c.startsWith("uiqa-"))
+            .slice(0, 2)
+            .map((c) => "." + cssEscapeIdent(c));
+          part += classes.join("");
+        }
+
+        const parent = cur.parentElement;
+        if (parent && cur !== body) {
+          let sameTagCount = 0;
+          let nthIndex = 0;
+          for (const sib of parent.children) {
+            if (sib.tagName === cur.tagName) {
+              sameTagCount++;
+              if (sib === cur) nthIndex = sameTagCount;
+            }
+          }
+          if (sameTagCount > 1) {
+            part += `:nth-of-type(${nthIndex})`;
+          }
+        }
+
+        parts.unshift(part);
+        const candidate = parts.join(" > ");
+        try {
+          if (doc.querySelectorAll(candidate).length === 1) {
+            selectorCache.set(el, candidate);
+            return candidate;
+          }
+        } catch (_e) {
+          // Continue climbing
+        }
+        cur = cur.parentElement;
+        hop++;
+      }
+
+      const finalSel = parts.join(" > ");
+      selectorCache.set(el, finalSel);
+      return finalSel;
     }
-    const children = node.children;
-    for (let i = children.length - 1; i >= 0; i--) {
-      stack.push(children[i]);
+
+    const elements = [];
+    const domList = [];
+    const elToIndex = new Map();
+    let truncated = false;
+    let totalSeen = 0;
+
+    // Walk DOM in pre-order so parent_index is always defined before child_index.
+    const stack = [docEl];
+    const rawNodes = [];
+    while (stack.length > 0) {
+      const node = stack.pop();
+      totalSeen++;
+      if (budget.remaining > 0) {
+        const idx = rawNodes.length;
+        elToIndex.set(node, idx);
+        rawNodes.push(node);
+        budget.remaining--;
+      } else {
+        truncated = true;
+      }
+      const children = node.children;
+      for (let i = children.length - 1; i >= 0; i--) {
+        stack.push(children[i]);
+      }
     }
-  }
 
-  // First pass: collect styles and document rects for every kept node.
-  const styleByIdx = new Array(rawNodes.length);
-  const rectByIdx = new Array(rawNodes.length);
-  const effOpacityByIdx = new Array(rawNodes.length);
-  const srOnlyByIdx = new Array(rawNodes.length);
-  const visibleByIdx = new Array(rawNodes.length);
-  const clipRectByIdx = new Array(rawNodes.length);
-  const scrollClipRectByIdx = new Array(rawNodes.length);
-  const hasScrollXAncestorByIdx = new Array(rawNodes.length);
+    // First pass: collect styles and document rects for every kept node.
+    const styleByIdx = new Array(rawNodes.length);
+    const rectByIdx = new Array(rawNodes.length);
+    const effOpacityByIdx = new Array(rawNodes.length);
+    const srOnlyByIdx = new Array(rawNodes.length);
+    const visibleByIdx = new Array(rawNodes.length);
+    const clipRectByIdx = new Array(rawNodes.length);
+    const scrollClipRectByIdx = new Array(rawNodes.length);
+    const hasScrollXAncestorByIdx = new Array(rawNodes.length);
 
-  for (let i = 0; i < rawNodes.length; i++) {
-    const el = rawNodes[i];
-    const parentEl = el.parentElement;
-    const parentIdx = parentEl && elToIndex.has(parentEl) ? elToIndex.get(parentEl) : null;
-    const style = getComputedStyle(el);
-    styleByIdx[i] = style;
+    for (let i = 0; i < rawNodes.length; i++) {
+      const el = rawNodes[i];
+      const parentEl = el.parentElement;
+      const parentIdx = parentEl && elToIndex.has(parentEl) ? elToIndex.get(parentEl) : null;
+      const style = styleOf(el);
+      styleByIdx[i] = style;
 
-    const domRect = el.getBoundingClientRect();
-    const docRect = rectFromDomRect(domRect, sx, sy);
-    rectByIdx[i] = docRect;
+      const domRect = el.getBoundingClientRect();
+      const docRect = rectFromDomRect(domRect, sx, sy);
+      rectByIdx[i] = docRect;
 
-    const selfOpacity = parseFloat(style.opacity);
-    const op = Number.isFinite(selfOpacity) ? selfOpacity : 1.0;
-    const parentOp = parentIdx !== null ? effOpacityByIdx[parentIdx] : 1.0;
-    effOpacityByIdx[i] = +(op * parentOp).toFixed(4);
+      const selfOpacity = parseFloat(style.opacity);
+      const op = Number.isFinite(selfOpacity) ? selfOpacity : 1.0;
+      const parentOp = parentIdx !== null ? effOpacityByIdx[parentIdx] : 1.0;
+      effOpacityByIdx[i] = +(op * parentOp).toFixed(4);
 
-    const srOnly = isScreenReaderOnly(el, style, docRect);
-    srOnlyByIdx[i] = srOnly;
+      const srOnly = isScreenReaderOnly(el, style, docRect, docEl, win);
+      srOnlyByIdx[i] = srOnly;
 
     const parentVisible = parentIdx !== null ? visibleByIdx[parentIdx] : true;
     const isHiddenStyle =
@@ -395,12 +422,8 @@
   }
 
   // Second pass: assemble detailed element payloads.
-  const BLOCK_TAGS = new Set([
-    "p", "div", "li", "blockquote", "td", "th", "dd", "dt",
-    "h1", "h2", "h3", "h4", "h5", "h6", "article", "section",
-    "figcaption", "main", "aside", "header", "footer", "nav", "pre"
-  ]);
   const INTERACTIVE_OR_MEDIA = [];
+  const frameCandidates = [];
 
   for (let i = 0; i < rawNodes.length; i++) {
     const el = rawNodes[i];
@@ -430,7 +453,7 @@
           directTextParts.push(collapsed);
           if (visibleByIdx[i] && !srOnlyByIdx[i] && textLineRects.length < maxLineRects) {
             try {
-              const range = document.createRange();
+              const range = doc.createRange();
               range.selectNodeContents(child);
               const clientRects = range.getClientRects();
               for (let rIdx = 0; rIdx < clientRects.length && textLineRects.length < maxLineRects; rIdx++) {
@@ -445,7 +468,7 @@
           }
         }
       } else if (child.nodeType === 1) {
-        const cStyle = getComputedStyle(child);
+        const cStyle = styleOf(child);
         if (!cStyle.display.startsWith("inline")) {
           hasBlockChild = true;
         }
@@ -462,11 +485,11 @@
       blockChars = fullText.length;
       if (blockChars > 0) {
         try {
-          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           let tNode = walker.nextNode();
           while (tNode && blockLineRects.length < 40) {
             if ((tNode.nodeValue || "").trim().length > 0) {
-              const range = document.createRange();
+              const range = doc.createRange();
               range.selectNodeContents(tNode);
               for (const cr of range.getClientRects()) {
                 if (cr.width > 0.5 && cr.height > 0.5) {
@@ -483,21 +506,6 @@
       }
     }
 
-    // Merge consecutive line rects that share nearly the same vertical Y band to count visual lines accurately.
-    function countVisualLines(rects) {
-      if (!rects.length) return 0;
-      const ys = rects.map((r) => r.y).sort((a, b) => a - b);
-      let lines = 1;
-      let lastY = ys[0];
-      for (let k = 1; k < ys.length; k++) {
-        if (ys[k] - lastY > 3) {
-          lines++;
-          lastY = ys[k];
-        }
-      }
-      return lines;
-    }
-
     const lineCount = textLineRects.length > 0 ? countVisualLines(textLineRects) : countVisualLines(blockLineRects);
     const blockLineCount = countVisualLines(blockLineRects);
 
@@ -507,10 +515,11 @@
     let contrastIndeterminate = false;
     let indeterminateReason = "";
     const selfBgAlpha = parseAlphaFromNormalized(normalizeColor(style.backgroundColor));
+    let hasOpaqueBg = false;
 
     let bgCur = el;
     while (bgCur && bgCur.nodeType === 1) {
-      const bStyle = bgCur === el ? style : getComputedStyle(bgCur);
+      const bStyle = bgCur === el ? style : styleOf(bgCur);
       if (bStyle.backgroundImage && bStyle.backgroundImage !== "none") {
         contrastIndeterminate = true;
         indeterminateReason = "background-image";
@@ -543,10 +552,16 @@
           }
         } else {
           bgLayers.push(normBg);
-          if (bgAlpha >= 1) break;
+          if (bgAlpha >= 1) {
+            hasOpaqueBg = true;
+            break;
+          }
         }
       }
       bgCur = bgCur.parentElement;
+    }
+    if (!hasOpaqueBg && inheritedBgLayers && inheritedBgLayers.length > 0) {
+      bgLayers.push(...inheritedBgLayers);
     }
 
     const fontPx = parsePx(style.fontSize);
@@ -643,7 +658,7 @@
       block_line_count: blockLineCount,
       block_line_rects: blockLineRects,
       interactive: interactive,
-      inline_in_text: interactive ? isInlineInRunningText(el, style) : false,
+      inline_in_text: interactive ? isInlineInRunningText(el, style, body, docEl, styleOf) : false,
       scroll_width: el.scrollWidth || 0,
       scroll_height: el.scrollHeight || 0,
       client_width: el.clientWidth || 0,
@@ -663,6 +678,9 @@
 
     if (interactive && visibleByIdx[i] && !srOnlyByIdx[i] && !disabled && docRect.width > 0 && docRect.height > 0) {
       INTERACTIVE_OR_MEDIA.push(i);
+    }
+    if (tag === "iframe" && visibleByIdx[i] && !srOnlyByIdx[i] && docRect.width > 1 && docRect.height > 1) {
+      frameCandidates.push({ index: i, el, selector, style, docRect });
     }
   }
 
@@ -711,8 +729,8 @@
       if (vr.width <= 0 || vr.height <= 0) continue;
       const cx = vr.left + vr.width / 2;
       const cy = vr.top + vr.height / 2;
-      if (cx < 0 || cy < 0 || cx >= window.innerWidth || cy >= window.innerHeight) continue;
-      const topEl = document.elementFromPoint(cx, cy);
+      if (cx < 0 || cy < 0 || cx >= win.innerWidth || cy >= win.innerHeight) continue;
+      const topEl = doc.elementFromPoint(cx, cy);
       if (!topEl) continue;
       const topIdx = elToIndex.has(topEl) ? elToIndex.get(topEl) : null;
       const topSel = topIdx !== null ? elements[topIdx].selector : buildUniqueSelector(topEl);
@@ -752,7 +770,7 @@
       selector: rec.selector,
       position: rec.style.position,
       rect: rec.rect,
-      height_ratio: +(rec.rect.height / Math.max(1, window.innerHeight)).toFixed(4),
+      height_ratio: +(rec.rect.height / Math.max(1, win.innerHeight)).toFixed(4),
     };
   });
 
@@ -780,8 +798,8 @@
   const last10Indices = bottomCandidates.slice(0, 10);
 
   // Scroll to bottom to capture final resting occlusion against fixed bars.
-  const scrollTargetY = Math.max(0, docEl.scrollHeight - window.innerHeight);
-  window.scrollTo(0, scrollTargetY);
+  const scrollTargetY = Math.max(0, docEl.scrollHeight - win.innerHeight);
+  win.scrollTo(0, scrollTargetY);
 
   const bottomFixedRects = fixedIndices.map((idx) => {
     const r = domList[idx].getBoundingClientRect();
@@ -806,8 +824,8 @@
     if (r.width <= 0 || r.height <= 0) continue;
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
-    if (cx < 0 || cy < 0 || cx >= window.innerWidth || cy >= window.innerHeight) continue;
-    const topEl = document.elementFromPoint(cx, cy);
+    if (cx < 0 || cy < 0 || cx >= win.innerWidth || cy >= win.innerHeight) continue;
+    const topEl = doc.elementFromPoint(cx, cy);
     if (!topEl) continue;
     // Walk up from topmost element to see if it belongs to any fixed/sticky element.
     let coveredByFixedIdx = null;
@@ -830,10 +848,10 @@
   }
 
   // Restore original scroll position.
-  window.scrollTo(origScrollX, origScrollY);
+  win.scrollTo(origScrollX, origScrollY);
 
   // Coarse vertical coverage grid (25px bands) for empty-region detection.
-  const totalHeight = Math.max(docEl.scrollHeight || 0, body ? body.scrollHeight : 0, window.innerHeight);
+  const totalHeight = Math.max(docEl.scrollHeight || 0, body ? body.scrollHeight : 0, win.innerHeight);
   const bandPx = 25;
   const numBands = Math.ceil(totalHeight / bandPx);
   const occupied = new Array(numBands).fill(false);
@@ -873,25 +891,128 @@
     }
   }
 
-  const docStyle = getComputedStyle(docEl);
-  const bodyStyle = body ? getComputedStyle(body) : null;
-  const metaViewport = document.querySelector('meta[name="viewport"]');
-  const visualVp = window.visualViewport;
+  const docStyle = styleOf(docEl);
+  const bodyStyle = body ? styleOf(body) : null;
+  const metaViewport = doc.querySelector('meta[name="viewport"]');
+  const visualVp = win.visualViewport;
+
+  // Recursively probe visible same-origin iframes (skip cross-origin safely).
+  const frames = [];
+  for (const fc of frameCandidates) {
+    const fEl = fc.el;
+    const fStyle = fc.style;
+    const fRect = fc.docRect;
+    const bLeft = parsePx(fStyle.borderLeftWidth);
+    const bRight = parsePx(fStyle.borderRightWidth);
+    const bTop = parsePx(fStyle.borderTopWidth);
+    const bBottom = parsePx(fStyle.borderBottomWidth);
+    const pLeft = parsePx(fStyle.paddingLeft);
+    const pRight = parsePx(fStyle.paddingRight);
+    const pTop = parsePx(fStyle.paddingTop);
+    const pBottom = parsePx(fStyle.paddingBottom);
+    const contentRect = {
+      x: +(fRect.x + bLeft + pLeft).toFixed(2),
+      y: +(fRect.y + bTop + pTop).toFixed(2),
+      width: Math.max(0, +(fRect.width - bLeft - bRight - pLeft - pRight).toFixed(2)),
+      height: Math.max(0, +(fRect.height - bTop - bBottom - pTop - pBottom).toFixed(2)),
+    };
+    if (contentRect.width <= 1 || contentRect.height <= 1) continue;
+
+    if (depth >= budget.maxDepth || budget.framesVisited >= budget.maxFrames || budget.remaining <= 0) {
+      frames.push({
+        frame_selector: fc.selector,
+        frame_element_index: fc.index,
+        accessible: false,
+        reason: budget.remaining <= 0 ? "element-budget-exhausted" : "frame-limit-reached",
+        frame_rect: fRect,
+        content_rect: contentRect,
+        scroll_x: 0,
+        scroll_y: 0,
+        snapshot: null,
+      });
+      continue;
+    }
+
+    let childWin = null;
+    let childDoc = null;
+    let childScrollX = 0;
+    let childScrollY = 0;
+    let accessErr = false;
+    try {
+      childWin = fEl.contentWindow;
+      childDoc = fEl.contentDocument || (childWin ? childWin.document : null);
+      if (!childWin || !childDoc || !childDoc.documentElement) {
+        accessErr = true;
+      } else {
+        void childDoc.documentElement.tagName;
+        childScrollX = childWin.scrollX || childWin.pageXOffset || 0;
+        childScrollY = childWin.scrollY || childWin.pageYOffset || 0;
+      }
+    } catch (_e) {
+      accessErr = true;
+    }
+
+    if (accessErr) {
+      frames.push({
+        frame_selector: fc.selector,
+        frame_element_index: fc.index,
+        accessible: false,
+        reason: "cross-origin-or-blocked",
+        frame_rect: fRect,
+        content_rect: contentRect,
+        scroll_x: 0,
+        scroll_y: 0,
+        snapshot: null,
+      });
+      continue;
+    }
+
+    budget.framesVisited++;
+    const childSnap = probeDocument(childWin, childDoc, depth + 1, budget, elements[fc.index].bg_layers);
+    if (!childSnap) {
+      frames.push({
+        frame_selector: fc.selector,
+        frame_element_index: fc.index,
+        accessible: false,
+        reason: "empty-frame-document",
+        frame_rect: fRect,
+        content_rect: contentRect,
+        scroll_x: 0,
+        scroll_y: 0,
+        snapshot: null,
+      });
+      continue;
+    }
+    frames.push({
+      frame_selector: fc.selector,
+      frame_element_index: fc.index,
+      accessible: true,
+      reason: "",
+      frame_rect: fRect,
+      content_rect: contentRect,
+      scroll_x: +(childWin.scrollX || childWin.pageXOffset || childScrollX).toFixed(2),
+      scroll_y: +(childWin.scrollY || childWin.pageYOffset || childScrollY).toFixed(2),
+      snapshot: childSnap,
+    });
+  }
+  if (frameCandidates.length > 0) {
+    win.scrollTo(origScrollX, origScrollY);
+  }
 
   return {
     schema_version: 1,
-    url: window.location.href,
-    title: document.title || "",
-    scheme: opts.scheme || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
+    url: (win.location && win.location.href) || "",
+    title: doc.title || "",
+    scheme: opts.scheme || (win.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
     viewport: {
-      name: opts.viewportName || `${window.innerWidth}x${window.innerHeight}`,
-      width: opts.viewportWidth || window.innerWidth,
-      height: opts.viewportHeight || window.innerHeight,
-      inner_width: window.innerWidth,
-      inner_height: window.innerHeight,
-      visual_width: visualVp ? +visualVp.width.toFixed(2) : window.innerWidth,
-      visual_height: visualVp ? +visualVp.height.toFixed(2) : window.innerHeight,
-      device_pixel_ratio: window.devicePixelRatio || 1,
+      name: opts.viewportName || `${win.innerWidth}x${win.innerHeight}`,
+      width: opts.viewportWidth || win.innerWidth,
+      height: opts.viewportHeight || win.innerHeight,
+      inner_width: win.innerWidth,
+      inner_height: win.innerHeight,
+      visual_width: visualVp ? +visualVp.width.toFixed(2) : win.innerWidth,
+      visual_height: visualVp ? +visualVp.height.toFixed(2) : win.innerHeight,
+      device_pixel_ratio: win.devicePixelRatio || 1,
     },
     document: {
       client_width: docEl.clientWidth,
@@ -906,7 +1027,7 @@
       viewport_meta_present: Boolean(metaViewport),
       viewport_meta_content: metaViewport ? (metaViewport.getAttribute("content") || "") : "",
     },
-    truncated: truncated,
+    truncated: truncated || frames.some((f) => f.snapshot && f.snapshot.truncated),
     total_elements_seen: totalSeen,
     elements: elements,
     hit_tests: hitTests,
@@ -921,5 +1042,15 @@
       total_height: totalHeight,
       empty_bands: emptyBands,
     },
+    frames: frames,
   };
+  }
+
+  const budget = {
+    remaining: maxElements,
+    framesVisited: 0,
+    maxFrames: maxFrames,
+    maxDepth: maxFrameDepth,
+  };
+  return probeDocument(window, document, 0, budget, []);
 }

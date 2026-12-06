@@ -84,6 +84,7 @@ Never clear an issue by hiding, suppressing, or weakening the check:
 - **Confidence (`high`, `medium`, `low`):** High-confidence findings come from direct DOM geometry or WCAG formulas. Medium/low heuristics (such as `uneven-gaps` or `large-empty-region`) can have intentional false positives.
 - **`contrast-indeterminate`:** Text sits over a gradient, image, filter, or blend mode where CSS colors alone cannot prove contrast. Open the annotated screenshot and verify readability by eye.
 - **`masked-overflow-x`:** Content extends beyond the viewport while `html`/`body` hides horizontal scrollbars—users cannot scroll to reach cut-off content.
+- **Same-origin `<iframe>` auditing:** Visible same-origin iframes are probed recursively and reported with `frame >> child` selectors (with screenshot boxes clipped to frame bounds); cross-origin iframes are skipped safely.
 - **Merged issues & suppressed counts:** Identical `(type, selector)` issues across viewports/schemes merge into one numbered entry (`#1`, `#2`, matching screenshot boxes). Suppressed issues are always counted and listed with their reasons. See [references/checks.md](references/checks.md) and [references/report-schema.md](references/report-schema.md).
 
 ## 6. Fix playbook summary

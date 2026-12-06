@@ -193,13 +193,32 @@ def sanitize_url_for_output(raw_url: str) -> str:
         return "/".join(parts[-2:]) if len(parts) >= 2 else (parts[-1] if parts else raw_url)
 
 
+def _sanitize_snapshot_tree(snap: Dict[str, Any]) -> None:
+    """Recursively sanitize local file:// URLs across top-level and iframe snapshots."""
+    snap["url"] = sanitize_url_for_output(str(snap.get("url", "")))
+    for frame_entry in snap.get("frames") or ():
+        if isinstance(frame_entry, dict) and isinstance(frame_entry.get("snapshot"), dict):
+            _sanitize_snapshot_tree(frame_entry["snapshot"])
+
+
 def compute_color_fingerprint(snapshot: Dict[str, Any]) -> str:
-    """Compute a stable hash of computed foreground/background colors across elements."""
-    items = []
-    for el in snapshot.get("elements", []):
-        if not el.get("visible"):
-            continue
-        items.append((el.get("selector", ""), el.get("fg_color", ""), el.get("bg_layers", [])))
+    """Compute a stable hash of computed foreground/background colors across elements and frames."""
+    items: List[Any] = []
+
+    def _collect(snap: Dict[str, Any], prefix: str = "") -> None:
+        for el in snap.get("elements", []):
+            if not el.get("visible"):
+                continue
+            sel = str(el.get("selector", ""))
+            scoped = f"{prefix} >> {sel}" if prefix and sel else (sel or prefix)
+            items.append((scoped, el.get("fg_color", ""), el.get("bg_layers", [])))
+        for frame_entry in snap.get("frames") or ():
+            if isinstance(frame_entry, dict) and frame_entry.get("accessible") and isinstance(frame_entry.get("snapshot"), dict):
+                raw_fs = str(frame_entry.get("frame_selector", "")).strip() or "iframe"
+                next_prefix = f"{prefix} >> {raw_fs}" if prefix else raw_fs
+                _collect(frame_entry["snapshot"], next_prefix)
+
+    _collect(snapshot)
     raw = json.dumps(items, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
 
@@ -430,16 +449,18 @@ def capture_screenshots_for_run(
 
 
 def _apply_text_zoom(page: Any, text_zoom: float) -> None:
-    """Scale root rem font-size when --text-zoom != 1.0 (e.g. 2.0 for 200% text scaling)."""
+    """Scale root rem font-size across accessible frames when --text-zoom != 1.0."""
     if text_zoom == 1.0:
         return
-    page.evaluate(
-        """(factor) => {
-          const base = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-          document.documentElement.style.fontSize = (base * factor) + 'px';
-        }""",
-        float(text_zoom),
-    )
+    zoom_js = """(factor) => {
+      const base = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      document.documentElement.style.fontSize = (base * factor) + 'px';
+    }"""
+    for frame in page.frames:
+        try:
+            frame.evaluate(zoom_js, float(text_zoom))
+        except Exception:
+            pass
 
 
 def audit_url_in_browser(
@@ -573,7 +594,7 @@ def audit_url_in_browser(
                                 req_item["url"] = sanitize_url_for_output(str(req_item.get("url", "")))
                             for http_item in snap["events"].get("http_errors", []):
                                 http_item["url"] = sanitize_url_for_output(str(http_item.get("url", "")))
-                            snap["url"] = sanitize_url_for_output(str(snap.get("url", "")))
+                            _sanitize_snapshot_tree(snap)
                             snap["focus_checks"] = _run_focus_check(page) if check_focus else []
                             if label_suffix:
                                 snap["step_label"] = label_suffix

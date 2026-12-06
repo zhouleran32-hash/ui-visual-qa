@@ -68,10 +68,12 @@ Full recorded reports: [Before report](docs/assets/demo-before-report.md) | [Aft
 - **Decoupled probe and analyzers:** `probe.js` runs read-only inside Chromium and emits a versioned DOM snapshot (`schema_version: 1`); `analyzers.py`, `colorlib.py`, `config.py`, and `report.py` are pure Python (zero `playwright` imports) and run offline on saved snapshots.
 - **Deterministic fingerprints:** Issues merge across viewports/schemes and compare across revisions using stable SHA-256 `(type, selector, viewport, scheme)` fingerprints.
 - **Single-browser matrix:** Launches one Chromium instance per audit, testing 5 viewports (`320x640`, `375x812`, `768x1024`, `1280x800`, `1440x900`) × `light`/`dark`, annotating screenshots with IDs matching `report.md`.
+- **Same-origin `iframe` probing:** Recursively audits visible same-origin iframes (up to 3 levels deep / 10 frames), translating bounding boxes onto parent screenshots and reporting `frame >> child` selectors.
 
 ## Limitations
 
 - **Chromium-first (optional WebKit):** Default runs test Chromium only (`--browser webkit` supports Playwright WebKit when installed); Firefox rendering is out of scope.
+- **Cross-origin `iframe` boundary:** Browser Same-Origin Policy blocks DOM inspection inside cross-origin iframes (recorded cleanly as inaccessible without crashing).
 - **Heuristics have false positives:** Medium/low-confidence checks (`cramped-padding`, `uneven-gaps`, `large-empty-region`) can flag intentional designs; review or suppress with an explicit reason.
 - **Out of scope:** Aesthetic taste, brand identity, copywriting quality, runtime performance profiling, and full WCAG legal certification.
 

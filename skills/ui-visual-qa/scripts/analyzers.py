@@ -1071,7 +1071,9 @@ def check_spacing(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod
         if rw <= 0 or rh <= 0:
             continue
         # Ignore full-bleed page wrappers that only supply page background without borders.
-        if not style.get("has_visible_border") and rw >= vp_w * 0.98 and rh >= vp_h * 0.8:
+        frame_w = float(snapshot.get("document", {}).get("client_width") or vp_w)
+        frame_h = float(snapshot.get("document", {}).get("client_height") or vp_h)
+        if not style.get("has_visible_border") and rw >= frame_w * 0.98 and rh >= frame_h * 0.8:
             continue
 
         idx = int(el.get("index", 0))
@@ -1563,6 +1565,34 @@ def check_blank_and_empty_regions(snapshot: Dict[str, Any], cfg: Dict[str, Any])
         elif el.get("interactive") and has_box:
             has_media_or_control = True
 
+    def _has_frame_content(frames: Sequence[Dict[str, Any]]) -> bool:
+        for fr in frames or ():
+            if not isinstance(fr, dict) or not fr.get("accessible"):
+                continue
+            csnap = fr.get("snapshot")
+            if not isinstance(csnap, dict):
+                continue
+            c_chars = 0
+            for cel in csnap.get("elements", []):
+                if not cel.get("visible") or cel.get("sr_only"):
+                    continue
+                c_chars += int(cel.get("char_count", 0))
+                cr = cel.get("rect") or {}
+                c_box = float(cr.get("width", 0.0)) > 1.0 and float(cr.get("height", 0.0)) > 1.0
+                ctag = str(cel.get("tag", ""))
+                if ctag == "img":
+                    cimg = cel.get("image") or {}
+                    if cimg.get("complete") and int(cimg.get("naturalWidth", 0)) > 0 and c_box:
+                        return True
+                elif (ctag in media_tags or cel.get("interactive")) and c_box:
+                    return True
+            if c_chars >= min_chars or _has_frame_content(csnap.get("frames") or []):
+                return True
+        return False
+
+    if not has_media_or_control and _has_frame_content(snapshot.get("frames") or []):
+        has_media_or_control = True
+
     issues: List[rep_mod.Issue] = []
     if total_chars < min_chars and not has_media_or_control:
         sev, conf = _rule_meta(cfg, "page-blank")
@@ -1658,18 +1688,13 @@ def check_focus_visibility(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
 # Entry point
 # ---------------------------------------------------------------------------
 
-def analyze(
+def _run_frame_analyzers(
     snapshot: Dict[str, Any],
-    cfg: Optional[Dict[str, Any]] = None,
+    resolved_cfg: Dict[str, Any],
     *,
-    return_suppressed: bool = False,
-) -> Any:
-    """Run all enabled analyzers on a single DOM snapshot.
-
-    Returns list[Issue] by default, or (list[Issue], list[suppressed_dict]) when
-    return_suppressed=True.
-    """
-    resolved_cfg = cfg if cfg is not None else cfg_mod.default_config()
+    embedded: bool,
+) -> Tuple[List[rep_mod.Issue], List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Run applicable analyzers and inline/local suppressions on a single document snapshot."""
     invalid_sup_issues, inline_map, config_ignores = _collect_suppressions(snapshot, resolved_cfg)
 
     raw_issues: List[rep_mod.Issue] = []
@@ -1679,17 +1704,205 @@ def analyze(
     raw_issues.extend(check_text_overlap(snapshot, resolved_cfg))
     raw_issues.extend(check_control_obscured(snapshot, resolved_cfg))
     raw_issues.extend(check_tap_targets(snapshot, resolved_cfg))
-    raw_issues.extend(check_viewport_meta(snapshot, resolved_cfg))
+    if not embedded:
+        raw_issues.extend(check_viewport_meta(snapshot, resolved_cfg))
     raw_issues.extend(check_contrast(snapshot, resolved_cfg))
     raw_issues.extend(check_typography(snapshot, resolved_cfg))
     raw_issues.extend(check_spacing(snapshot, resolved_cfg))
     raw_issues.extend(check_images(snapshot, resolved_cfg))
-    raw_issues.extend(check_fixed_bars(snapshot, resolved_cfg))
-    raw_issues.extend(check_runtime_events(snapshot, resolved_cfg))
-    raw_issues.extend(check_blank_and_empty_regions(snapshot, resolved_cfg))
-    raw_issues.extend(check_focus_visibility(snapshot, resolved_cfg))
+    if not embedded:
+        raw_issues.extend(check_fixed_bars(snapshot, resolved_cfg))
+        raw_issues.extend(check_runtime_events(snapshot, resolved_cfg))
+        raw_issues.extend(check_blank_and_empty_regions(snapshot, resolved_cfg))
+        raw_issues.extend(check_focus_visibility(snapshot, resolved_cfg))
 
     kept, suppressed = _apply_suppressions(raw_issues, snapshot, resolved_cfg, inline_map, config_ignores)
+    return kept, suppressed, config_ignores
+
+
+def _translate_rect_into_parent(
+    rect: Optional[Dict[str, Any]],
+    origin_x: float,
+    origin_y: float,
+    clip_box: Optional[Dict[str, float]],
+) -> Optional[Dict[str, float]]:
+    """Map an iframe-local document rect into top-level document coordinates clipped by ancestor frames."""
+    if not isinstance(rect, dict):
+        return None
+    rw = float(rect.get("width", 0.0))
+    rh = float(rect.get("height", 0.0))
+    if rw <= 0.0 or rh <= 0.0:
+        return None
+    shifted = {
+        "x": round(origin_x + float(rect.get("x", 0.0)), 2),
+        "y": round(origin_y + float(rect.get("y", 0.0)), 2),
+        "width": round(rw, 2),
+        "height": round(rh, 2),
+    }
+    if clip_box is None:
+        return shifted
+    clipped = _intersect_rects(shifted, clip_box)
+    if clipped is None or clipped["width"] <= 1.0 or clipped["height"] <= 1.0:
+        return None
+    return {
+        "x": round(clipped["x"], 2),
+        "y": round(clipped["y"], 2),
+        "width": round(clipped["width"], 2),
+        "height": round(clipped["height"], 2),
+    }
+
+
+def _matches_scoped_ignore(
+    rule: Dict[str, Any],
+    issue_type: str,
+    full_selector: str,
+    leaf_el: Optional[Dict[str, Any]],
+) -> bool:
+    """Match a frame-scoped config ignore rule such as '#frame >> .hint'."""
+    if rule.get("type") != issue_type:
+        return False
+    rule_sel = str(rule.get("selector", ""))
+    if ">>" not in rule_sel:
+        return False
+    rule_parts = [p.strip() for p in rule_sel.split(">>") if p.strip()]
+    sel_parts = [p.strip() for p in full_selector.split(">>") if p.strip()]
+    if len(rule_parts) != len(sel_parts) or not rule_parts:
+        return False
+    for idx, (r_seg, s_seg) in enumerate(zip(rule_parts, sel_parts)):
+        el_arg = leaf_el if idx == len(rule_parts) - 1 else None
+        if not _selector_matches_rule(r_seg, s_seg, el_arg):
+            return False
+    return True
+
+
+def _analyze_child_frames(
+    parent_snapshot: Dict[str, Any],
+    resolved_cfg: Dict[str, Any],
+    *,
+    parent_vp_label: str,
+    config_ignores: Sequence[Dict[str, Any]],
+    frame_prefix: str = "",
+    origin_x: float = 0.0,
+    origin_y: float = 0.0,
+    clip_box: Optional[Dict[str, float]] = None,
+    order_offset: int = 100000,
+) -> Tuple[List[rep_mod.Issue], List[Dict[str, Any]]]:
+    """Recursively analyze same-origin iframe snapshots, prefixing selectors and mapping coords."""
+    kept_all: List[rep_mod.Issue] = []
+    sup_all: List[Dict[str, Any]] = []
+    no_suppress = bool(resolved_cfg.get("no_suppress"))
+
+    for frame_pos, frame_entry in enumerate(parent_snapshot.get("frames") or []):
+        if not isinstance(frame_entry, dict) or not frame_entry.get("accessible"):
+            continue
+        child_snap = frame_entry.get("snapshot")
+        if not isinstance(child_snap, dict):
+            continue
+
+        raw_frame_sel = str(frame_entry.get("frame_selector", "")).strip() or "iframe"
+        full_frame_sel = f"{frame_prefix} >> {raw_frame_sel}" if frame_prefix else raw_frame_sel
+        cr = frame_entry.get("content_rect") or frame_entry.get("frame_rect") or {}
+        raw_vp_box = {
+            "x": origin_x + float(cr.get("x", 0.0)),
+            "y": origin_y + float(cr.get("y", 0.0)),
+            "width": float(cr.get("width", 0.0)),
+            "height": float(cr.get("height", 0.0)),
+        }
+        next_clip = _intersect_rects(clip_box, raw_vp_box) if clip_box is not None else raw_vp_box
+        child_scroll_x = float(frame_entry.get("scroll_x", 0.0))
+        child_scroll_y = float(frame_entry.get("scroll_y", 0.0))
+        next_origin_x = raw_vp_box["x"] - child_scroll_x
+        next_origin_y = raw_vp_box["y"] - child_scroll_y
+
+        c_kept, c_sup, _ = _run_frame_analyzers(child_snap, resolved_cfg, embedded=True)
+        child_by_sel: Dict[str, Dict[str, Any]] = {
+            str(e.get("selector", "")): e for e in child_snap.get("elements", [])
+        }
+        frame_idx = int(frame_entry.get("frame_element_index", frame_pos))
+        base_order = order_offset + frame_idx * 10000
+
+        for sup_entry in c_sup:
+            raw_sel = str(sup_entry.get("selector", ""))
+            sup_copy = dict(sup_entry)
+            sup_copy["viewport"] = parent_vp_label
+            sup_copy["selector"] = f"{full_frame_sel} >> {raw_sel}" if raw_sel else full_frame_sel
+            sup_all.append(sup_copy)
+
+        for iss in c_kept:
+            raw_sel = str(iss.selector)
+            prefixed_sel = f"{full_frame_sel} >> {raw_sel}" if raw_sel else full_frame_sel
+            leaf_el = child_by_sel.get(raw_sel)
+
+            if not no_suppress and iss.type != "suppression-invalid":
+                matched_rule = next(
+                    (rule for rule in config_ignores if _matches_scoped_ignore(rule, iss.type, prefixed_sel, leaf_el)),
+                    None,
+                )
+                if matched_rule is not None:
+                    sup_all.append(
+                        {
+                            "type": iss.type,
+                            "severity": iss.severity,
+                            "selector": prefixed_sel,
+                            "viewport": parent_vp_label,
+                            "scheme": iss.scheme,
+                            "reason": matched_rule["reason"],
+                            "source": "config",
+                        }
+                    )
+                    continue
+
+            iss.viewport = parent_vp_label
+            iss.selector = prefixed_sel
+            iss.rect = _translate_rect_into_parent(iss.rect, next_origin_x, next_origin_y, next_clip)
+            iss.document_order = base_order + int(iss.document_order)
+            iss.fingerprint = rep_mod.make_fingerprint(iss.type, iss.selector, iss.viewport, iss.scheme)
+            if isinstance(iss.measured, dict) and isinstance(iss.measured.get("offenders"), list):
+                iss.measured = dict(iss.measured)
+                iss.measured["offenders"] = [f"{full_frame_sel} >> {o}" for o in iss.measured["offenders"]]
+            kept_all.append(iss)
+
+        nested_kept, nested_sup = _analyze_child_frames(
+            child_snap,
+            resolved_cfg,
+            parent_vp_label=parent_vp_label,
+            config_ignores=config_ignores,
+            frame_prefix=full_frame_sel,
+            origin_x=next_origin_x,
+            origin_y=next_origin_y,
+            clip_box=next_clip,
+            order_offset=base_order + 5000,
+        )
+        kept_all.extend(nested_kept)
+        sup_all.extend(nested_sup)
+
+    return kept_all, sup_all
+
+
+def analyze(
+    snapshot: Dict[str, Any],
+    cfg: Optional[Dict[str, Any]] = None,
+    *,
+    return_suppressed: bool = False,
+) -> Any:
+    """Run all enabled analyzers on a single DOM snapshot (and any accessible iframes).
+
+    Returns list[Issue] by default, or (list[Issue], list[suppressed_dict]) when
+    return_suppressed=True.
+    """
+    resolved_cfg = cfg if cfg is not None else cfg_mod.default_config()
+    kept, suppressed, config_ignores = _run_frame_analyzers(snapshot, resolved_cfg, embedded=False)
+
+    if snapshot.get("frames"):
+        child_kept, child_sup = _analyze_child_frames(
+            snapshot,
+            resolved_cfg,
+            parent_vp_label=_vp_label(snapshot),
+            config_ignores=config_ignores,
+        )
+        kept.extend(child_kept)
+        suppressed.extend(child_sup)
+
     if return_suppressed:
         return kept, suppressed
     return kept
