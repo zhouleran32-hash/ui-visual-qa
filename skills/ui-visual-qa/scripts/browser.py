@@ -358,7 +358,14 @@ def capture_screenshots_for_run(
     try:
         fold_path = out_dir / f"{safe_prefix}_fold.png"
         page.screenshot(path=str(fold_path), full_page=False, animations="disabled")
-        saved.append({"kind": "fold", "viewport": vp_name, "scheme": scheme, "path": fold_path.name, "full_path": str(fold_path)})
+        saved.append(
+            {
+                "kind": "fold",
+                "viewport": vp_name,
+                "scheme": scheme,
+                "path": f"screenshots/{fold_path.name}" if out_dir.name == "screenshots" else fold_path.name,
+            }
+        )
 
         if tiles > 0:
             dims = page.evaluate(
@@ -387,8 +394,7 @@ def capture_screenshots_for_run(
                             "tile_index": tile_idx + 1,
                             "viewport": vp_name,
                             "scheme": scheme,
-                            "path": tile_path.name,
-                            "full_path": str(tile_path),
+                            "path": f"screenshots/{tile_path.name}" if out_dir.name == "screenshots" else tile_path.name,
                         }
                     )
                     tile_idx += 1
@@ -416,6 +422,7 @@ def audit_url_in_browser(
     screenshots_dir: Optional[Path] = None,
     tiles: int = 4,
     annotation_provider: Optional[Callable[[Dict[str, Any]], Sequence[Dict[str, Any]]]] = None,
+    post_probe_callback: Optional[Callable[[List[Dict[str, Any]]], Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Run probe.js across all configured (viewport, scheme) pairs using one browser instance."""
     try:
@@ -538,7 +545,7 @@ def audit_url_in_browser(
                         run_record["snapshot"] = snapshot
                         run_record["color_fingerprint"] = compute_color_fingerprint(snapshot)
 
-                        if screenshots_dir is not None:
+                        if screenshots_dir is not None and post_probe_callback is None:
                             boxes = annotation_provider(snapshot) if annotation_provider else None
                             run_record["screenshots"] = capture_screenshots_for_run(
                                 page,
@@ -578,6 +585,60 @@ def audit_url_in_browser(
                             except Exception:
                                 pass
                     runs.append(run_record)
+
+            # Two-phase capture inside the SAME single browser launch so overlay box IDs
+            # match the final cross-viewport merged report IDs (#1, #2, ...) exactly.
+            if screenshots_dir is not None and post_probe_callback is not None:
+                plan = post_probe_callback(runs)
+                boxes_by_run = plan.get("boxes_by_run", {})
+                skip_dark = bool(plan.get("dark_mode_no_difference", False))
+                for run_record in runs:
+                    if run_record.get("error") or run_record.get("snapshot") is None:
+                        continue
+                    vp_name = run_record["viewport"]
+                    scheme = run_record["scheme"]
+                    if skip_dark and scheme == "dark":
+                        continue
+                    if time.monotonic() > deadline:
+                        break
+                    w_str, h_str = vp_name.split("x")
+                    vp_w, vp_h = int(w_str), int(h_str)
+                    is_mobile = vp_w <= int(cfg["thresholds"]["mobile_viewport_max_width"])
+                    has_touch = vp_w <= int(cfg["thresholds"]["touch_viewport_max_width"])
+                    context = None
+                    try:
+                        context = browser.new_context(
+                            viewport={"width": vp_w, "height": vp_h},
+                            device_scale_factor=dpr,
+                            color_scheme=scheme,
+                            is_mobile=is_mobile,
+                            has_touch=has_touch,
+                        )
+                        page = context.new_page()
+                        page.set_default_timeout(timeout_ms)
+                        page.goto(url, wait_until="load", timeout=timeout_ms)
+                        if wait_selector:
+                            page.wait_for_selector(wait_selector, timeout=timeout_ms)
+                        if settle_ms > 0:
+                            page.wait_for_timeout(min(settle_ms, 200))
+                        _perform_scroll_pass(page, vp_h)
+                        boxes = boxes_by_run.get((vp_name, scheme), [])
+                        run_record["screenshots"] = capture_screenshots_for_run(
+                            page,
+                            screenshots_dir,
+                            vp_name,
+                            scheme,
+                            tiles=tiles,
+                            boxes=boxes,
+                        )
+                    except Exception:
+                        pass
+                    finally:
+                        if context is not None:
+                            try:
+                                context.close()
+                            except Exception:
+                                pass
         finally:
             try:
                 browser.close()

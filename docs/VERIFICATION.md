@@ -14,7 +14,7 @@ Tracks all tests, checks, environment versions, and anything unverified.
 
 | ID | Check | Status | Notes |
 |---|---|---|---|
-| V1 | Unit tests (`colorlib`, `config`, `report`, `analyzers`, `serve`) | PARTIAL (PASS) | `colorlib`, `config`, `report`, `analyzers` passing; `serve` pending M5 |
+| V1 | Unit tests (`colorlib`, `config`, `report`, `analyzers`, `serve`) | PASS | All pure-Python modules and `serve.py` covered by unit tests |
 | V2 | 500-pair independent WCAG contrast cross-check | PASS | `test_500_random_pairs_independent_crosscheck` (Fraction + 50-digit Decimal, delta <= 0.01) |
 | V3 | Property tests (`suggest_foreground`, alpha 0/1, fingerprint stability) | PASS | `test_compositing_alpha_zero_and_one_exact`, `test_suggest_foreground_properties`, `test_merge_rank_and_order_independence` |
 | V4 | Known-answer WCAG & boundary tests | PASS | Contrast pairs, large-text boundaries, tap-target `23/24` & `43/44` & WCAG 2.5.8 spacing cases |
@@ -43,3 +43,6 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **2026-12-06 (M4):**
   - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (36 tests in 38.738s; all 24 browser fixtures + 24 committed offline snapshots verified against Chromium `159.0.8154.6`).
   - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=3)** (33 offline tests passed on Python 3.9.6, 3 browser tests skipped loudly).
+- **2026-12-06 (M5):**
+  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (42 tests in 46.356s; `serve.py`, `uiqa.py`, annotated fold/tile PNGs, `compare`, `--steps`, `--check-focus`, and `selftest` verified against Chromium `159.0.8154.6`).
+  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=6)** (36 offline tests passed on Python 3.9.6, 6 browser tests skipped loudly).
