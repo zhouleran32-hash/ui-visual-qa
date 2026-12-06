@@ -1,0 +1,207 @@
+{
+  "schema_version": 1,
+  "description": "Ground-truth fixture manifest for ui-visual-qa (V5 committed snapshots and V6 live browser runs).",
+  "pages": [
+    {
+      "file": "overflow_table.html",
+      "snapshot": "overflow_table.json",
+      "verified_by": "Direct Chromium DOM measurement: #wide-table width=720px, doc scrollWidth=737px > clientWidth=320px at 320x640 (736px > 375px at 375x812), fits 1440x900.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["page-overflow-x"], "forbidden_types": ["masked-overflow-x", "viewport-meta-missing"]},
+        {"viewport": "1440x900", "scheme": "light", "expected_types": [], "forbidden_types": ["page-overflow-x"]}
+      ]
+    },
+    {
+      "file": "overflow_image.html",
+      "snapshot": "overflow_image.json",
+      "verified_by": "Direct Chromium DOM measurement: #wide-img width=640px pushes scrollWidth=656px > clientWidth=320px at 320x640; fits 1440x900.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["page-overflow-x"], "forbidden_types": ["masked-overflow-x", "viewport-meta-missing"]},
+        {"viewport": "1440x900", "scheme": "light", "expected_types": [], "forbidden_types": ["page-overflow-x"]}
+      ]
+    },
+    {
+      "file": "masked_overflow.html",
+      "snapshot": "masked_overflow.json",
+      "verified_by": "Direct Chromium DOM measurement: html/body overflow-x=hidden while #masked-banner right=672px > clientWidth=320px.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["masked-overflow-x"], "forbidden_types": ["page-overflow-x"]}
+      ]
+    },
+    {
+      "file": "clipped_text.html",
+      "snapshot": "clipped_text.json",
+      "verified_by": "Direct Chromium Range.getClientRects measurement: #clipped-copy sticks out of 120px overflow:hidden box by 79.8% area.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["content-clipped"], "forbidden_types": ["text-truncated"]}
+      ]
+    },
+    {
+      "file": "text_overlap.html",
+      "snapshot": "text_overlap.json",
+      "verified_by": "Direct Chromium Range.getClientRects measurement: #text-a and #text-b intersect by 2041px^2 (81.0% of smaller line box >= 30% error threshold).",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["text-overlap"], "expected_severities": {"text-overlap": "error"}, "forbidden_types": []}
+      ]
+    },
+    {
+      "file": "obscured_button.html",
+      "snapshot": "obscured_button.json",
+      "verified_by": "Direct Chromium elementFromPoint hit test at #submit-btn center returns #blocking-banner.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["control-obscured"], "forbidden_types": []}
+      ]
+    },
+    {
+      "file": "tiny_targets.html",
+      "snapshot": "tiny_targets.json",
+      "verified_by": "Direct Chromium rect & WCAG 2.5.8 geometry: #btn-tiny-err is 18x18 at x=20..38 (center 29, 24px circle reaches x=41 > #btn-small-warn left=40 -> error); #btn-small-warn is 32x32 (<44 warning). Desktop 1440 skips touch checks.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["tap-target-small"], "expected_severities": {"tap-target-small": "error"}, "forbidden_types": []},
+        {"viewport": "1440x900", "scheme": "light", "expected_types": [], "forbidden_types": ["tap-target-small"]}
+      ]
+    },
+    {
+      "file": "low_contrast.html",
+      "snapshot": "low_contrast.json",
+      "verified_by": "Hand WCAG calculation + colorlib: #bbbbbb on #ffffff = 1.92:1 (<3.0 error); #888888 on #ffffff = 3.54:1 (<4.5 warning).",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["low-contrast"], "expected_severities": {"low-contrast": "error"}, "forbidden_types": ["contrast-indeterminate"]}
+      ]
+    },
+    {
+      "file": "dark_only_contrast.html",
+      "snapshot": "dark_only_contrast.json",
+      "verified_by": "Hand WCAG calculation: light #374151 on #ffffff = 10.31:1 (passes); dark #1e293b on #0f172a = 1.22:1 (<3.0 error).",
+      "cases": [
+        {"viewport": "375x812", "scheme": "light", "expected_types": [], "forbidden_types": ["low-contrast"]},
+        {"viewport": "375x812", "scheme": "dark", "expected_types": ["low-contrast"], "expected_severities": {"low-contrast": "error"}, "forbidden_types": []}
+      ]
+    },
+    {
+      "file": "tiny_font.html",
+      "snapshot": "tiny_font.json",
+      "verified_by": "Direct Chromium computed fontSize: #font-err = 8px (<9px error), #font-warn = 11px (<12px warning).",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["font-too-small"], "expected_severities": {"font-too-small": "error"}, "forbidden_types": []}
+      ]
+    },
+    {
+      "file": "long_lines.html",
+      "snapshot": "long_lines.json",
+      "verified_by": "Direct Chromium line count: 301 chars over 2 lines = 150.5 chars/line (>100) at 1440x900; wraps to >3 lines (<100 chars/line) at 375x812.",
+      "cases": [
+        {"viewport": "1440x900", "scheme": "light", "expected_types": ["line-too-long"], "forbidden_types": []},
+        {"viewport": "375x812", "scheme": "light", "expected_types": [], "forbidden_types": ["line-too-long"]}
+      ]
+    },
+    {
+      "file": "cramped_card.html",
+      "snapshot": "cramped_card.json",
+      "verified_by": "Direct Chromium geometry: #tight-card text clearance h=2.0px < 5.6px (0.35em); #bad-heading gap_above=2.0px vs gap_below=26.0px (diff 24px > 4px).",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["cramped-padding", "heading-proximity"], "forbidden_types": []}
+      ]
+    },
+    {
+      "file": "broken_image.html",
+      "snapshot": "broken_image.json",
+      "verified_by": "Direct Chromium image state: #missing-pic complete=True, naturalWidth=0.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["image-broken"], "forbidden_types": ["image-distorted"]}
+      ]
+    },
+    {
+      "file": "distorted_image.html",
+      "snapshot": "distorted_image.json",
+      "verified_by": "Direct Chromium geometry: natural 100x100 (AR 1.00) rendered 280x70 (AR 4.00, 300% diff > 5%) with object-fit: fill.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["image-distorted"], "forbidden_types": ["image-broken"]}
+      ]
+    },
+    {
+      "file": "console_error.html",
+      "snapshot": "console_error.json",
+      "verified_by": "Playwright console listener captures simulated console.error() message.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["console-error"], "forbidden_types": ["page-error"]}
+      ]
+    },
+    {
+      "file": "fixed_bar_covers.html",
+      "snapshot": "fixed_bar_covers.json",
+      "verified_by": "Direct Chromium bottom-scroll elementFromPoint: #final-para center hits #fixed-footer.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["fixed-covers-content"], "forbidden_types": []}
+      ]
+    },
+    {
+      "file": "blank.html",
+      "snapshot": "blank.json",
+      "verified_by": "Direct Chromium DOM scan: 0 visible text chars, 0 media/controls.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["page-blank"], "forbidden_types": ["large-empty-region"]}
+      ]
+    },
+    {
+      "file": "no_viewport_meta.html",
+      "snapshot": "no_viewport_meta.json",
+      "verified_by": "Direct Chromium mobile layout emulation: viewport_meta_present=false, innerWidth=980px (>320+10) at 320x640; normal on 1440x900.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["viewport-meta-missing"], "forbidden_types": []},
+        {"viewport": "1440x900", "scheme": "light", "expected_types": [], "forbidden_types": ["viewport-meta-missing"]}
+      ]
+    },
+    {
+      "file": "suppressed_ok.html",
+      "snapshot": "suppressed_ok.json",
+      "verified_by": "Inline data-uiqa-ignore with >= 15 char reason suppresses low-contrast and counts 1 in suppressed.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": [], "forbidden_types": ["low-contrast", "suppression-invalid"], "expected_suppressed_types": ["low-contrast"]}
+      ]
+    },
+    {
+      "file": "suppressed_no_reason.html",
+      "snapshot": "suppressed_no_reason.json",
+      "verified_by": "Inline data-uiqa-ignore without reason triggers suppression-invalid and keeps low-contrast active.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["suppression-invalid", "low-contrast"], "forbidden_types": []}
+      ]
+    },
+    {
+      "file": "indeterminate_contrast.html",
+      "snapshot": "indeterminate_contrast.json",
+      "verified_by": "Computed backgroundImage linear-gradient flags contrast-indeterminate (info) and never guesses low-contrast.",
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["contrast-indeterminate"], "forbidden_types": ["low-contrast"]}
+      ]
+    },
+    {
+      "file": "good_responsive.html",
+      "snapshot": "good_responsive.json",
+      "verified_by": "Clean control across all 5 viewports x light/dark: zero errors, zero warnings.",
+      "clean_all_viewports": true,
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": [], "forbidden_severities": ["error", "warning"]}
+      ]
+    },
+    {
+      "file": "good_dashboard.html",
+      "snapshot": "good_dashboard.json",
+      "verified_by": "Clean control with scroll-wrapped table, sticky header, badges, skip link, intentional ellipsis, and decorative icon: zero errors, zero warnings across all viewports x light/dark.",
+      "clean_all_viewports": true,
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": ["text-truncated"], "forbidden_severities": ["error", "warning"]}
+      ]
+    },
+    {
+      "file": "good_dark_mode.html",
+      "snapshot": "good_dark_mode.json",
+      "verified_by": "Clean light/dark theme control across all 5 viewports x light/dark: zero errors, zero warnings.",
+      "clean_all_viewports": true,
+      "cases": [
+        {"viewport": "320x640", "scheme": "light", "expected_types": [], "forbidden_severities": ["error", "warning"]}
+      ]
+    }
+  ]
+}

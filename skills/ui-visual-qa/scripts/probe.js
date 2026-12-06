@@ -349,8 +349,10 @@
       style.display === "none" ||
       style.visibility === "hidden" ||
       effOpacityByIdx[i] <= 0.01;
-    // Note: display:contents has 0x0 rect on wrapper while children remain visible.
-    const hasBox = docRect.width > 0 || docRect.height > 0 || style.display === "contents";
+    // Note: display:contents has 0x0 rect on wrapper while children remain visible;
+    // broken <img> elements can also collapse to 0x0 and still need auditing.
+    const elTag = el.tagName.toLowerCase();
+    const hasBox = docRect.width > 0 || docRect.height > 0 || style.display === "contents" || elTag === "img";
     visibleByIdx[i] =
       (parentIdx === null ? !isHiddenStyle : (parentVisible || style.visibility === "visible") && !isHiddenStyle) &&
       style.display !== "none" &&

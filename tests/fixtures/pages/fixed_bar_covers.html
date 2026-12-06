@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fixed Bar Covers Content Fixture</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; line-height: 1.6; }
+    .spacer { height: 900px; }
+    #fixed-footer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 72px;
+      background: #111827;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      z-index: 20;
+    }
+    #final-para { margin: 0; padding: 12px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Tall Page With Sticky Footer</h1>
+    <p>Scroll to the very bottom of this page: the fixed footer still covers the final paragraph.</p>
+    <div class="spacer"></div>
+    <p id="final-para">Final conclusion text hidden underneath the fixed bar even at maximum scroll.</p>
+  </main>
+  <footer id="fixed-footer">Persistent Cookie / Action Bar</footer>
+</body>
+</html>

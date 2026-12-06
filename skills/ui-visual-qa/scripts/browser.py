@@ -157,6 +157,19 @@ def launch_browser(playwright_obj: Any, preference: str = "auto") -> Tuple[Any, 
     raise BrowserUnavailableError(f"{INSTALL_GUIDANCE}\nAttempts: {'; '.join(errors)}")
 
 
+def sanitize_url_for_output(raw_url: str) -> str:
+    """Convert local file:// URLs into relative paths so reports/snapshots leak no home directories."""
+    if not raw_url.startswith("file://"):
+        return raw_url
+    from urllib.parse import unquote
+    p_str = unquote(urlparse(raw_url).path)
+    try:
+        return Path(p_str).resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except Exception:
+        parts = [p for p in p_str.split("/") if p]
+        return "/".join(parts[-2:]) if len(parts) >= 2 else (parts[-1] if parts else raw_url)
+
+
 def compute_color_fingerprint(snapshot: Dict[str, Any]) -> str:
     """Compute a stable hash of computed foreground/background colors across elements."""
     items = []
@@ -511,6 +524,11 @@ def audit_url_in_browser(
                                 },
                             )
                             snap["events"] = {k: list(v) for k, v in events.items()}
+                            for req_item in snap["events"].get("request_failed", []):
+                                req_item["url"] = sanitize_url_for_output(str(req_item.get("url", "")))
+                            for http_item in snap["events"].get("http_errors", []):
+                                http_item["url"] = sanitize_url_for_output(str(http_item.get("url", "")))
+                            snap["url"] = sanitize_url_for_output(str(snap.get("url", "")))
                             snap["focus_checks"] = _run_focus_check(page) if check_focus else []
                             if label_suffix:
                                 snap["step_label"] = label_suffix

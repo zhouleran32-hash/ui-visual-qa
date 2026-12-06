@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dark-Only Contrast Fixture</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; line-height: 1.5; }
+    .note { color: #374151; background: #ffffff; font-size: 16px; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #0f172a; color: #f8fafc; }
+      .note { color: #1e293b; background: #0f172a; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Theme Contrast Check</h1>
+    <p id="dark-broken" class="note">This paragraph is dark slate in light mode (passes) and nearly invisible in dark mode (fails).</p>
+  </main>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cramped Card &amp; Heading Proximity Fixture</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; line-height: 1.5; }
+    .cramped-card {
+      background: #f3f4f6;
+      border: 1px solid #9ca3af;
+      padding: 2px;
+      margin-bottom: 24px;
+    }
+    .cramped-card p { margin: 0; }
+    .intro-prev { margin: 0; }
+    #bad-heading { margin-top: 2px; margin-bottom: 26px; font-size: 20px; }
+    .intro-next { margin: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="tight-card" class="cramped-card">
+      <p>Text inside this card sits just 2px away from its visible border edge.</p>
+    </div>
+    <p class="intro-prev">Previous section paragraph that ends right before the heading below.</p>
+    <h2 id="bad-heading">Misaligned Section Heading</h2>
+    <p class="intro-next">Body paragraph introduced by the heading above, pushed 26px away.</p>
+  </main>
+</body>
+</html>

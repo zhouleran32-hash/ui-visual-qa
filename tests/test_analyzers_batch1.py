@@ -14,7 +14,7 @@ import config  # noqa: E402
 def _make_base_snapshot(width: int = 375, height: int = 812, scheme: str = "light") -> dict:
     return {
         "schema_version": 1,
-        "url": "file:///synthetic.html",
+        "url": "http://127.0.0.1/synthetic.html",
         "title": "Synthetic",
         "scheme": scheme,
         "viewport": {
@@ -274,10 +274,19 @@ class Batch1SnapshotUnitTests(unittest.TestCase):
 
     def test_viewport_meta_mobile_vs_desktop(self) -> None:
         mobile = _make_base_snapshot(width=375, height=812)
+        mobile["document"]["viewport_meta_present"] = False
         mobile["viewport"]["inner_width"] = 980
         self.assertEqual([i.type for i in analyzers.check_viewport_meta(mobile, self.cfg)], ["viewport-meta-missing"])
 
+        # With <meta name="viewport" content="width=device-width"> present, overflowing content shouldn't blame viewport meta
+        mobile_with_meta = _make_base_snapshot(width=375, height=812)
+        mobile_with_meta["document"]["viewport_meta_present"] = True
+        mobile_with_meta["document"]["viewport_meta_content"] = "width=device-width, initial-scale=1"
+        mobile_with_meta["viewport"]["inner_width"] = 720
+        self.assertEqual(analyzers.check_viewport_meta(mobile_with_meta, self.cfg), [])
+
         desktop = _make_base_snapshot(width=1280, height=800)
+        desktop["document"]["viewport_meta_present"] = False
         desktop["viewport"]["inner_width"] = 1280
         self.assertEqual(analyzers.check_viewport_meta(desktop, self.cfg), [])
 

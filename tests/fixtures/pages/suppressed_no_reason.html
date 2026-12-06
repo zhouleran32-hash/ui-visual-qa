@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Suppressed Without Reason Fixture</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; line-height: 1.5; }
+    .bad-muted { color: #bbbbbb; background: #ffffff; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Invalid Suppression Fixture</h1>
+    <p id="missing-reason" class="bad-muted" data-uiqa-ignore="low-contrast">
+      This element attempts to suppress low-contrast without providing a reason.
+    </p>
+  </main>
+</body>
+</html>

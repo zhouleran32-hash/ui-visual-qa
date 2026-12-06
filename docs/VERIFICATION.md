@@ -14,12 +14,12 @@ Tracks all tests, checks, environment versions, and anything unverified.
 
 | ID | Check | Status | Notes |
 |---|---|---|---|
-| V1 | Unit tests (`colorlib`, `config`, `report`, `analyzers`, `serve`) | PARTIAL (PASS) | `colorlib`, `config`, `report` passing (20 tests across V1–V4); `analyzers` & `serve` pending M3–M5 |
+| V1 | Unit tests (`colorlib`, `config`, `report`, `analyzers`, `serve`) | PARTIAL (PASS) | `colorlib`, `config`, `report`, `analyzers` passing; `serve` pending M5 |
 | V2 | 500-pair independent WCAG contrast cross-check | PASS | `test_500_random_pairs_independent_crosscheck` (Fraction + 50-digit Decimal, delta <= 0.01) |
 | V3 | Property tests (`suggest_foreground`, alpha 0/1, fingerprint stability) | PASS | `test_compositing_alpha_zero_and_one_exact`, `test_suggest_foreground_properties`, `test_merge_rank_and_order_independence` |
-| V4 | Known-answer WCAG & boundary tests | PASS | Black/white, identical colors, `#767676`, `#777777`, `#808080`, `#ff0000`, large-text boundaries (`23.9/24`, `18.6/18.7/18.66`) |
-| V5 | Snapshot-based analyzer tests (no browser) | PENDING | M3–M4 |
-| V6 | Browser fixture suite (22+ pages + manifest) | PENDING | M2–M4 |
+| V4 | Known-answer WCAG & boundary tests | PASS | Contrast pairs, large-text boundaries, tap-target `23/24` & `43/44` & WCAG 2.5.8 spacing cases |
+| V5 | Snapshot-based analyzer tests (no browser) | PASS | Hand-made boundary/false-positive tests + all 24 committed real snapshots in `tests/fixtures/snapshots/` |
+| V6 | Browser fixture suite (22+ pages + manifest) | PASS | All 24 pages in `tests/fixtures/manifest.json` verified live against Chromium `159.0.8154.6` |
 | V7 | Robustness tests | PENDING | M7 |
 | V8 | Manual mutation checks (6+ injected bugs) | PENDING | M7 |
 | V9 | Skill validator + no-playwright import check | PENDING | M7 |
@@ -40,3 +40,6 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **2026-12-06 (M3):**
   - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (29 tests in 16.785s; Batch 1 browser fixtures ran against Chromium `159.0.8154.6`).
   - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=2)** (27 passed, 2 browser tests skipped cleanly).
+- **2026-12-06 (M4):**
+  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (36 tests in 38.738s; all 24 browser fixtures + 24 committed offline snapshots verified against Chromium `159.0.8154.6`).
+  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=3)** (33 offline tests passed on Python 3.9.6, 3 browser tests skipped loudly).
