@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Low Contrast Fixture</title>
+  <style>
+    body { margin: 0; padding: 20px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; line-height: 1.5; }
+    .err-contrast { color: #bbbbbb; background: #ffffff; font-size: 16px; }
+    .warn-contrast { color: #888888; background: #ffffff; font-size: 16px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Contrast Test</h1>
+    <p id="contrast-error" class="err-contrast">This pale gray body text is below 3.0:1 contrast on white.</p>
+    <p id="contrast-warning" class="warn-contrast">This medium gray body text (#888 on #fff) is ~3.54:1, below 4.5:1.</p>
+  </main>
+</body>
+</html>

@@ -8,7 +8,7 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **Python (`.venv`):** Python 3.14.6
 - **System Python:** Python 3.9.6 (`/usr/bin/python3`)
 - **Playwright:** 1.65.3 (installed in `.venv`)
-- **Browser:** Not yet verified in M1 (browser tests begin in M2)
+- **Browser:** Bundled Chromium `159.0.8154.6` (fallback Chrome `158.0.8127.108`; Edge not installed)
 
 ## Verification Matrix (V1–V14)
 
@@ -34,3 +34,6 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **2026-12-06 (M1):**
   - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (20 tests in 0.422s; browser tests not yet present).
   - `/usr/bin/python3 -m unittest discover -s tests -v` (Python 3.9.6) -> **PASS** (20 tests in 0.469s).
+- **2026-12-06 (M2):**
+  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (22 tests in 7.878s; browser tests ran against bundled Chromium `159.0.8154.6`).
+  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=1)** (21 passed, 1 skipped loudly because Playwright is absent in system Python 3.9.6).

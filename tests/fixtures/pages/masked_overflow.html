@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Masked Overflow Fixture</title>
+  <style>
+    html, body { margin: 0; padding: 0; overflow-x: hidden; font-family: system-ui, sans-serif; color: #111827; background: #ffffff; line-height: 1.5; }
+    .cut-off-banner { width: 640px; padding: 16px; background: #e5e7eb; color: #111827; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Hidden Overflow Trap</h1>
+    <div id="masked-banner" class="cut-off-banner">
+      This 640px banner extends past a mobile viewport while body sets overflow-x hidden, cutting off the right half.
+    </div>
+  </main>
+</body>
+</html>

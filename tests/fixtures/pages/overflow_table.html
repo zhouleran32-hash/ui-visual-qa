@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overflow Table Fixture</title>
+  <style>
+    body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; color: #111827; background: #ffffff; line-height: 1.5; }
+    table { border-collapse: collapse; width: 720px; }
+    th, td { border: 1px solid #d1d5db; padding: 10px 14px; text-align: left; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Quarterly Metrics</h1>
+    <p>This data table has a fixed 720px width and no responsive scroll wrapper.</p>
+    <table id="wide-table">
+      <thead>
+        <tr><th>Quarter</th><th>Revenue</th><th>Active Users</th><th>Retention</th><th>Notes</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Q1</td><td>$120,000</td><td>4,200</td><td>91%</td><td>Baseline cohort growth across desktop and mobile.</td></tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>
