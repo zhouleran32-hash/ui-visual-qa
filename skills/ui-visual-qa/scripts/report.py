@@ -570,7 +570,9 @@ def render_markdown(report: Dict[str, Any], max_issues: int = 25) -> str:
         "line length/height, cramped padding, heading proximity, uneven gaps, broken/distorted/missing-alt images, "
         "fixed/sticky bar overlap & height, console/network/HTTP errors, blank/empty regions, mobile viewport meta."
     )
-    not_checked = ["Visual taste/brand aesthetics", "copywriting", "cross-browser (Firefox/WebKit)", "full WCAG certification"]
+    browser_name = str(browser.get("name", "chromium")).lower()
+    cross_note = "cross-browser (Firefox/Chromium)" if browser_name == "webkit" else "cross-browser (Firefox/WebKit)"
+    not_checked = ["Visual taste/brand aesthetics", "copywriting", cross_note, "full WCAG certification"]
     if not coverage.get("focus_checked"):
         not_checked.append("keyboard focus visibility (pass --check-focus)")
     if not coverage.get("steps_executed"):

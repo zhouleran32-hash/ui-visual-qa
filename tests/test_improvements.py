@@ -9,12 +9,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.helpers import SCRIPTS_DIR, skip_if_no_browser
+from tests.helpers import REPO_ROOT, SCRIPTS_DIR, skip_if_no_browser
 from tests.test_analyzers_batch1 import _make_base_snapshot, _make_el
 
 import analyzers  # noqa: E402
 import browser  # noqa: E402
 import config  # noqa: E402
+import report  # noqa: E402
 
 
 class ImprovementsOfflineTests(unittest.TestCase):
@@ -51,6 +52,29 @@ class ImprovementsOfflineTests(unittest.TestCase):
         for sub in ([], ["init"], ["audit"]):
             res = subprocess.run([sys.executable, script, *sub, "--help"], capture_output=True, text=True, check=False)
             self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+    def test_webkit_report_note_and_unavailable_guidance(self) -> None:
+        rep = report.build_report(
+            [],
+            [],
+            target="example.html",
+            browser_info={"name": "webkit", "version": "27.2", "playwright_version": "1.65.3"},
+            viewports=["320x640"],
+            schemes=["light"],
+        )
+        md = report.render_markdown(rep)
+        self.assertIn("cross-browser (Firefox/Chromium)", md)
+
+        class _FailingWebKit:
+            def launch(self, **kwargs):
+                raise RuntimeError("Executable doesn't exist")
+
+        class _FakePlaywright:
+            webkit = _FailingWebKit()
+
+        with self.assertRaises(browser.BrowserUnavailableError) as ctx:
+            browser.launch_browser(_FakePlaywright(), preference="webkit")
+        self.assertIn("python -m playwright install webkit", str(ctx.exception))
 
 
 class ImprovementsBrowserTests(unittest.TestCase):
@@ -150,6 +174,77 @@ class ImprovementsBrowserTests(unittest.TestCase):
             )
             rep_2x = json.loads(res_2x.stdout)
             self.assertIn("content-clipped", {i["type"] for i in rep_2x["issues"]})
+
+    def test_webkit_live_audit_focus_steps_and_demo_loop(self) -> None:
+        skip_if_no_browser(self)
+        env = browser.check_environment()
+        if not env.get("browsers", {}).get("webkit", {}).get("available"):
+            self.skipTest("BROWSER TEST SKIPPED (UNVERIFIED): Playwright WebKit binary is not installed")
+
+        script = str(SCRIPTS_DIR / "uiqa.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Verify demo-before -> demo-after comparison passes on WebKit
+            r_before = subprocess.run(
+                [
+                    sys.executable, script, "audit", str(REPO_ROOT / "examples" / "demo-before.html"),
+                    "--browser", "webkit", "--viewports", "320x640,1280x800", "--schemes", "light,dark",
+                    "--tiles", "0", "--settle-ms", "30", "--out", str(root / "wb"), "--json",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(r_before.returncode, 1, msg=r_before.stderr)
+            rep_b = json.loads(r_before.stdout)
+            self.assertEqual(rep_b["browser"]["name"], "webkit")
+            self.assertGreater(rep_b["summary"]["counts_by_severity"]["error"], 0)
+
+            r_after = subprocess.run(
+                [
+                    sys.executable, script, "audit", str(REPO_ROOT / "examples" / "demo-after.html"),
+                    "--browser", "webkit", "--viewports", "320x640,1280x800", "--schemes", "light,dark",
+                    "--tiles", "0", "--settle-ms", "30", "--out", str(root / "wa"), "--json",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(r_after.returncode, 0, msg=r_after.stdout + r_after.stderr)
+
+            # 2. Verify focus check + declarative steps + text zoom on WebKit
+            page = root / "wk_page.html"
+            page.write_text(
+                """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html { font-size: 16px; }
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; font-size: 16px; background: #fff; color: #111827; }
+  .btn { min-width: 48px; min-height: 44px; padding: 10px 14px; font-size: 16px; background: #1d4ed8; color: #fff; border: none; }
+  #no-ring:focus { outline: none; }
+</style></head><body>
+  <button id="open-dlg" class="btn" type="button" onclick="document.getElementById('dlg').hidden=false">Open</button>
+  <button id="no-ring" class="btn" type="button">No focus ring</button>
+  <div id="dlg" hidden style="margin-top:8px;padding:12px;background:#f8fafc;color:#bbbbbb;font-size:16px;">Low contrast dialog text</div>
+</body></html>""",
+                encoding="utf-8",
+            )
+            steps_path = root / "steps.json"
+            steps_path.write_text(
+                json.dumps([{"action": "click", "selector": "#open-dlg", "audit": True, "name": "dialog_open"}]),
+                encoding="utf-8",
+            )
+            r_feat = subprocess.run(
+                [
+                    sys.executable, script, "audit", str(page),
+                    "--browser", "webkit", "--viewports", "320x640", "--schemes", "light",
+                    "--check-focus", "--steps", str(steps_path), "--tiles", "0", "--settle-ms", "30",
+                    "--out", str(root / "wfeat"), "--json",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            rep_f = json.loads(r_feat.stdout)
+            pairs = {(i["type"], i["viewport"], i["selector"]) for i in rep_f["issues"]}
+            self.assertIn(("focus-not-visible", "320x640", "#no-ring"), pairs)
+            self.assertIn(("low-contrast", "320x640[dialog_open]", "#dlg"), pairs)
+            self.assertIn("cross-browser (Firefox/Chromium)", (root / "wfeat" / "report.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

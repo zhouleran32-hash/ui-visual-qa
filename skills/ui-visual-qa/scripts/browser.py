@@ -236,17 +236,17 @@ def _perform_scroll_pass(page: Any, viewport_height: int) -> None:
     page.wait_for_timeout(120)
 
 
-def _run_focus_check(page: Any, max_tabs: int = 25) -> List[Dict[str, Any]]:
+def _run_focus_check(page: Any, max_tabs: int = 25, browser_name: str = "chromium") -> List[Dict[str, Any]]:
     """Tab through up to 25 focusable elements and check computed focus indicator changes."""
     findings: List[Dict[str, Any]] = []
     seen_selectors = set()
+    # macOS WebKit only moves keyboard focus through buttons/links on Alt+Tab unless OS Full Keyboard Access is enabled.
+    tab_key = "Alt+Tab" if browser_name == "webkit" and sys.platform == "darwin" else "Tab"
     page.evaluate("() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }")
 
     for _ in range(max_tabs):
-        # Measure baseline styles of the element that would receive focus? Instead compare focused
-        # element's focused outline/boxShadow vs its own blurred style after blurring temporarily,
-        # OR capture all focusable elements' blurred styles upfront!
-        page.keyboard.press("Tab")
+        # Capture active element's focused outline/boxShadow vs unfocused baseline after blurring briefly.
+        page.keyboard.press(tab_key)
         page.wait_for_timeout(20)
         info = page.evaluate(
             """() => {
@@ -595,7 +595,11 @@ def audit_url_in_browser(
                             for http_item in snap["events"].get("http_errors", []):
                                 http_item["url"] = sanitize_url_for_output(str(http_item.get("url", "")))
                             _sanitize_snapshot_tree(snap)
-                            snap["focus_checks"] = _run_focus_check(page) if check_focus else []
+                            snap["focus_checks"] = (
+                                _run_focus_check(page, browser_name=browser_info.get("name", "chromium"))
+                                if check_focus
+                                else []
+                            )
                             if label_suffix:
                                 snap["step_label"] = label_suffix
                             return snap

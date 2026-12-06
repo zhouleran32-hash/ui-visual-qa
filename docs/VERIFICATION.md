@@ -8,7 +8,7 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **Python (`.venv`):** Python 3.14.6
 - **System Python:** Python 3.9.6 (`/usr/bin/python3`)
 - **Playwright:** 1.65.3 (installed in `.venv`; absent in system Python 3.9.6)
-- **Browser:** Bundled Chromium `159.0.8154.6` (fallback Chrome `158.0.8127.108`; Edge not installed)
+- **Browser:** Bundled Chromium `159.0.8154.6` (fallback Chrome `158.0.8127.108`; WebKit `27.2`; Edge not installed)
 
 ## Verification Matrix (V1–V14)
 
@@ -43,7 +43,7 @@ All 7 mutations were applied temporarily in the working tree, verified to fail t
 ## Explicitly Unverified Items
 
 - **`skills-ref` reference CLI:** Not installed in this environment; validated via `tools/validate_skill.py` instead.
-- **`--browser webkit` rendering:** WebKit binary (`webkit-2388`) is not installed in Playwright's cache; `--browser webkit` exit-3 unavailable-browser handling is verified, while live WebKit page rendering is UNVERIFIED.
+- **Firefox rendering:** Out of scope (Chromium + optional WebKit verified).
 - **V14 live fresh-session Antigravity agent auto-discovery:** Installed-path layout, validator, and `selftest` passed from `.agents/skills/ui-visual-qa/`, while starting a separate interactive Antigravity agent session to observe automatic invocation remains manual.
 - **V13 live 8-task agent eval arms (`with` vs `without`):** Harness, independent metrics, cheat detectors, and blind sheet generator are verified with synthetic honest/cheat fixtures; human-session runs across the 8 `evals/tasks.json` prompts have not yet been executed (results must never be fabricated).
 
@@ -59,3 +59,4 @@ All 7 mutations were applied temporarily in the working tree, verified to fail t
 - **2026-12-06 (M8):** V12 fresh-clone test -> `validate_skill.py` PASS + **53/53 PASS** (84.774s). Privacy & secret scan on working tree and git history clean (zero leaked tokens, personal emails, or home-directory paths).
 - **2026-12-06 (Post-STOP-2 improvements):** Added overlapping-media `contrast-indeterminate`, left/RTL overflow, `--text-zoom`, `--screenshots smart|all|none`, `uiqa.py init`, and `--browser webkit` option (exit 3 verified when WebKit missing). `.venv` Python 3.14 -> **58/58 PASS**; System Python 3.9.6 -> **45 PASS, 13 skipped loudly** (2.881s).
 - **2026-12-06 (Same-origin iframe probing):** Added recursive same-origin `iframe` probing in `probe.js` (`maxFrameDepth=3`, `maxFrames=10`, shared `maxElements`, parent backdrop inheritance, safe cross-origin skip), `analyzers.py` (`>>` selectors, frame rect translation/clipping, embedded-only check filtering, parent non-blank detection), `browser.py` (recursive URL sanitization, iframe-aware color fingerprints & `--text-zoom`), docs/schema updates, and `tests/test_iframes.py`. `.venv` Python 3.14 -> **63/63 PASS** (91.653s); System Python 3.9.6 -> **48 PASS, 15 skipped loudly** (2.843s); `validate_skill.py` & `uiqa.py selftest` -> **PASS**.
+- **2026-12-06 (Live WebKit verification):** Installed Playwright WebKit `27.2` (`webkit-2388`), verified `0` failures across all 24 manifest fixture pages (`28` viewport/scheme cases), `demo-before.html` (`7 errors, 6 warnings`) -> `demo-after.html` (`0 errors, 0 warnings`), `iframes`, `--steps`, `--text-zoom 2.0`, and `--check-focus`; fixed macOS WebKit `Alt+Tab` focus navigation in `browser.py` and WebKit unchecked cross-browser note in `report.py`; added live/offline WebKit tests in `tests/test_improvements.py`. `.venv` Python 3.14 -> **65/65 PASS** (101.171s); System Python 3.9.6 -> **49 PASS, 16 skipped loudly** (2.830s); `validate_skill.py` -> **PASS**.

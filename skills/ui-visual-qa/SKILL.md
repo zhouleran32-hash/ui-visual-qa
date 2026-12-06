@@ -11,7 +11,7 @@ description: >-
   or broken on mobile, or asks to review or polish a layout. Not for backend
   work, copywriting, brand design, or full accessibility certification.
 license: MIT
-compatibility: Requires Python 3.9+ and Playwright with Chromium, Chrome, or Edge.
+compatibility: Requires Python 3.9+ and Playwright with Chromium, Chrome, Edge, or optional WebKit.
 metadata:
   author: zhouleran32-hash
   version: "0.1.0"
