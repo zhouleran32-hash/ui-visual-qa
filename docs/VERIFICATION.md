@@ -7,45 +7,51 @@ Tracks all tests, checks, environment versions, and anything unverified.
 - **OS:** macOS (Apple Silicon arm64)
 - **Python (`.venv`):** Python 3.14.6
 - **System Python:** Python 3.9.6 (`/usr/bin/python3`)
-- **Playwright:** 1.65.3 (installed in `.venv`)
+- **Playwright:** 1.65.3 (installed in `.venv`; absent in system Python 3.9.6)
 - **Browser:** Bundled Chromium `159.0.8154.6` (fallback Chrome `158.0.8127.108`; Edge not installed)
 
 ## Verification Matrix (V1–V14)
 
 | ID | Check | Status | Notes |
 |---|---|---|---|
-| V1 | Unit tests (`colorlib`, `config`, `report`, `analyzers`, `serve`) | PASS | All pure-Python modules and `serve.py` covered by unit tests |
+| V1 | Unit tests (`colorlib`, `config`, `report`, `analyzers`, `serve`) | PASS | Covered across `tests/test_*.py` |
 | V2 | 500-pair independent WCAG contrast cross-check | PASS | `test_500_random_pairs_independent_crosscheck` (Fraction + 50-digit Decimal, delta <= 0.01) |
 | V3 | Property tests (`suggest_foreground`, alpha 0/1, fingerprint stability) | PASS | `test_compositing_alpha_zero_and_one_exact`, `test_suggest_foreground_properties`, `test_merge_rank_and_order_independence` |
 | V4 | Known-answer WCAG & boundary tests | PASS | Contrast pairs, large-text boundaries, tap-target `23/24` & `43/44` & WCAG 2.5.8 spacing cases |
-| V5 | Snapshot-based analyzer tests (no browser) | PASS | Hand-made boundary/false-positive tests + all 24 committed real snapshots in `tests/fixtures/snapshots/` |
-| V6 | Browser fixture suite (22+ pages + manifest) | PASS | All 24 pages in `tests/fixtures/manifest.json` verified live against Chromium `159.0.8154.6` |
-| V7 | Robustness tests | PENDING | M7 |
-| V8 | Manual mutation checks (6+ injected bugs) | PENDING | M7 |
-| V9 | Skill validator + no-playwright import check | PENDING | M7 |
-| V10 | CLI `--help` + `doc_commands.txt` + `selftest` | PENDING | M5–M7 |
-| V11 | Performance sanity check (1 browser launch) | PENDING | M7 |
-| V12 | Fresh-clone test | PENDING | M7 |
-| V13 | Evals harness & synthetic cheat/honest verification | PENDING | M7 |
-| V14 | Antigravity local install discovery check | PENDING | M7 |
+| V5 | Snapshot-based analyzer tests (no browser) | PASS | Hand-made boundary/false-positive tests + all 24 committed snapshots in `tests/fixtures/snapshots/` |
+| V6 | Browser fixture suite (24 pages + manifest) | PASS | All 24 pages in `tests/fixtures/manifest.json` verified live against Chromium `159.0.8154.6` |
+| V7 | Robustness tests | PASS | 10k elements (`truncated=True`), infinite animation, never-idle SSE/fetch, nonexistent file (exit 3), blocked external URL (exit 2), partial viewport timeout recovery |
+| V8 | Manual mutation checks (7 injected bugs) | PASS | All 7 injected bugs caught by tests and reverted cleanly (details below) |
+| V9 | Skill validator + no-playwright import check | PASS | `tools/validate_skill.py` passes (`skills-ref` not installed -> UNVERIFIED for reference binary); AST + runtime isolation verified for `analyzers`, `colorlib`, `report`, `config` |
+| V10 | CLI `--help` + `doc_commands.txt` + `selftest` | PASS | All script `--help` flags exit 0; all commands in `tests/doc_commands.txt` pass; `uiqa.py selftest` passes |
+| V11 | Performance sanity (mid-size page x 5 viewports x 2 schemes) | PASS | `examples/demo-before.html`: **7.67s**, **1 browser launch**, 10 runs, 10 screenshots |
+| V12 | Fresh-clone test | PENDING | Run after M7/M8 commit |
+| V13 | Evals harness & synthetic honest vs cheat verification | PASS | `evals/independent_metrics.py` passes `honest_after.html` (100.0) and flags `cheat_after.html` (`CHEAT`, 0.0); `score.py` & `make_blind_sheet.py` verified; live 8-task agent eval arms UNVERIFIED |
+| V14 | Antigravity install discovery check | UNVERIFIED (partial) | Copied to temporary `.agents/skills/ui-visual-qa/`; `validate_skill.py` and `uiqa.py selftest` PASS from installed path, but live fresh-session Antigravity auto-discovery could not be started automatically |
+
+## V8 Mutation Checks Detail
+
+All 7 mutations were applied temporarily in the working tree, verified to fail the targeted unit/browser tests, and reverted cleanly:
+1. Flip contrast comparison (`ratio < required` -> `ratio > required` in `analyzers.py`): **CAUGHT** by `Batch2SnapshotUnitTests` & `FullManifestBrowserTests` (exit 1).
+2. Break fg/bg contrast comparison (`contrast_ratio(bg_rgb, bg_rgb)` in `analyzers.py`): **CAUGHT** by `test_committed_real_snapshots_match_manifest`, `test_contrast_thresholds_disabled_and_indeterminate`, `FullManifestBrowserTests` (exit 1).
+3. Drop `+1` overflow tolerance (`tol = 0.0` in `analyzers.py`): **CAUGHT** by `test_overflow_boundary_and_false_positives` (exit 1).
+4. Treat masked overflow as fine (`if masks_x: return issues` in `analyzers.py`): **CAUGHT** by `test_batch1_browser_fixtures`, `test_masked_overflow_never_reports_page_overflow_x` (exit 1).
+5. Make inline suppression reason optional in `config.py`: **CAUGHT** by `test_inline_ignore_parser` (exit 1).
+6. Skip `dark` scheme in `browser.py`: **CAUGHT** by `FullManifestBrowserTests` (exit 1).
+7. Ignore alpha in `colorlib.composite()`: **CAUGHT** by `test_500_random_pairs_independent_crosscheck`, `test_compositing_alpha_zero_and_one_exact` (exit 1).
+
+## Explicitly Unverified Items
+
+- **`skills-ref` reference CLI:** Not installed in this environment; validated via `tools/validate_skill.py` instead.
+- **V14 live fresh-session Antigravity agent auto-discovery:** Installed-path layout, validator, and `selftest` passed from `.agents/skills/ui-visual-qa/`, while starting a separate interactive Antigravity agent session to observe automatic invocation remains manual.
+- **V13 live 8-task agent eval arms (`with` vs `without`):** Harness, independent metrics, cheat detectors, and blind sheet generator are verified with synthetic honest/cheat fixtures; human-session runs across the 8 `evals/tasks.json` prompts have not yet been executed (results must never be fabricated).
 
 ## Run Log
 
-- **2026-12-06 (M1):**
-  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (20 tests in 0.422s; browser tests not yet present).
-  - `/usr/bin/python3 -m unittest discover -s tests -v` (Python 3.9.6) -> **PASS** (20 tests in 0.469s).
-- **2026-12-06 (M2):**
-  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (22 tests in 7.878s; browser tests ran against bundled Chromium `159.0.8154.6`).
-  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=1)** (21 passed, 1 skipped loudly because Playwright is absent in system Python 3.9.6).
-- **2026-12-06 (M3):**
-  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (29 tests in 16.785s; Batch 1 browser fixtures ran against Chromium `159.0.8154.6`).
-  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=2)** (27 passed, 2 browser tests skipped cleanly).
-- **2026-12-06 (M4):**
-  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (36 tests in 38.738s; all 24 browser fixtures + 24 committed offline snapshots verified against Chromium `159.0.8154.6`).
-  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=3)** (33 offline tests passed on Python 3.9.6, 3 browser tests skipped loudly).
-- **2026-12-06 (M5):**
-  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (42 tests in 46.356s; `serve.py`, `uiqa.py`, annotated fold/tile PNGs, `compare`, `--steps`, `--check-focus`, and `selftest` verified against Chromium `159.0.8154.6`).
-  - `/usr/bin/python3 -m unittest discover -s tests -v` -> **OK (skipped=6)** (36 offline tests passed on Python 3.9.6, 6 browser tests skipped loudly).
-- **2026-12-06 (M6):**
-  - `examples/demo-before.html` -> `examples/demo-after.html`: `6 errors, 5 warnings, 0 info` -> `0 errors, 0 warnings, 0 info` (`compare`: 92 occurrences resolved, 0 new, 0 unchanged, exit 0).
-  - `.venv/bin/python -m unittest discover -s tests -v` -> **PASS** (42 tests in 45.348s).
+- **2026-12-06 (M1):** `.venv` Python 3.14 -> 20/20 PASS; System Python 3.9.6 -> 20/20 PASS.
+- **2026-12-06 (M2):** `.venv` Python 3.14 -> 22/22 PASS (Chromium `159.0.8154.6`); System Python 3.9.6 -> 21 PASS, 1 skipped loudly (no Playwright).
+- **2026-12-06 (M3):** `.venv` Python 3.14 -> 29/29 PASS; System Python 3.9.6 -> 27 PASS, 2 skipped loudly.
+- **2026-12-06 (M4):** `.venv` Python 3.14 -> 36/36 PASS (all 24 browser fixtures + 24 offline snapshots); System Python 3.9.6 -> 33 PASS, 3 skipped loudly.
+- **2026-12-06 (M5):** `.venv` Python 3.14 -> 42/42 PASS; System Python 3.9.6 -> 36 PASS, 6 skipped loudly.
+- **2026-12-06 (M6):** `demo-before.html` (`6 errors, 5 warnings`) -> `demo-after.html` (`0 errors, 0 warnings`), `compare` exit 0 (`92 resolved, 0 new`); `.venv` -> 42/42 PASS.
+- **2026-12-06 (M7):** `.venv` Python 3.14 -> **53/53 PASS** (83.901s); System Python 3.9.6 -> **42 PASS, 11 browser tests skipped loudly** (2.602s). V8 (7/7 mutations caught), V11 (7.67s, 1 browser launch), V14 installed-path validator + `selftest` PASS.
