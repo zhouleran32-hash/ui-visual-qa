@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+.DS_Store
+.idea/
+.vscode/
+.agent/
+.agents/
+private/
+uiqa-out/
+evals/results/
+node_modules/
+.pytest_cache/
+.ruff_cache/
