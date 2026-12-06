@@ -25,7 +25,7 @@ Tracks all tests, checks, environment versions, and anything unverified.
 | V9 | Skill validator + no-playwright import check | PASS | `tools/validate_skill.py` passes (`skills-ref` not installed -> UNVERIFIED for reference binary); AST + runtime isolation verified for `analyzers`, `colorlib`, `report`, `config` |
 | V10 | CLI `--help` + `doc_commands.txt` + `selftest` | PASS | All script `--help` flags exit 0; all commands in `tests/doc_commands.txt` pass; `uiqa.py selftest` passes |
 | V11 | Performance sanity (mid-size page x 5 viewports x 2 schemes) | PASS | `examples/demo-before.html`: **7.67s**, **1 browser launch**, 10 runs, 10 screenshots |
-| V12 | Fresh-clone test | PENDING | Run after M7/M8 commit |
+| V12 | Fresh-clone test | PASS | Cloned repo to `/tmp/uiqa-fresh-clone-*` outside project, ran `validate_skill.py` (`PASS`) and `unittest` (`53/53 OK` in 84.774s), then deleted temp folder |
 | V13 | Evals harness & synthetic honest vs cheat verification | PASS | `evals/independent_metrics.py` passes `honest_after.html` (100.0) and flags `cheat_after.html` (`CHEAT`, 0.0); `score.py` & `make_blind_sheet.py` verified; live 8-task agent eval arms UNVERIFIED |
 | V14 | Antigravity install discovery check | UNVERIFIED (partial) | Copied to temporary `.agents/skills/ui-visual-qa/`; `validate_skill.py` and `uiqa.py selftest` PASS from installed path, but live fresh-session Antigravity auto-discovery could not be started automatically |
 
@@ -55,3 +55,4 @@ All 7 mutations were applied temporarily in the working tree, verified to fail t
 - **2026-12-06 (M5):** `.venv` Python 3.14 -> 42/42 PASS; System Python 3.9.6 -> 36 PASS, 6 skipped loudly.
 - **2026-12-06 (M6):** `demo-before.html` (`6 errors, 5 warnings`) -> `demo-after.html` (`0 errors, 0 warnings`), `compare` exit 0 (`92 resolved, 0 new`); `.venv` -> 42/42 PASS.
 - **2026-12-06 (M7):** `.venv` Python 3.14 -> **53/53 PASS** (83.901s); System Python 3.9.6 -> **42 PASS, 11 browser tests skipped loudly** (2.602s). V8 (7/7 mutations caught), V11 (7.67s, 1 browser launch), V14 installed-path validator + `selftest` PASS.
+- **2026-12-06 (M8):** V12 fresh-clone test -> `validate_skill.py` PASS + **53/53 PASS** (84.774s). Privacy & secret scan on working tree and git history clean (zero leaked tokens, personal emails, or home-directory paths).
