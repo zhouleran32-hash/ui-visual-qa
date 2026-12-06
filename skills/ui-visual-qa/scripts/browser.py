@@ -32,7 +32,7 @@ INSTALL_GUIDANCE = (
     "  python -m playwright install chromium"
 )
 
-ALLOWED_BROWSER_PREFS = ("auto", "chromium", "chrome", "msedge")
+ALLOWED_BROWSER_PREFS = ("auto", "chromium", "chrome", "msedge", "webkit")
 
 
 class BrowserUnavailableError(RuntimeError):
@@ -89,6 +89,13 @@ def check_environment() -> Dict[str, Any]:
                         result["selected_browser"] = {"name": name, "version": ver}
                 except Exception as exc:
                     result["browsers"][name] = {"available": False, "reason": str(exc).splitlines()[0]}
+            try:
+                wb = p.webkit.launch(headless=True)
+                wver = wb.version
+                wb.close()
+                result["browsers"]["webkit"] = {"available": True, "version": wver}
+            except Exception as exc:
+                result["browsers"]["webkit"] = {"available": False, "reason": str(exc).splitlines()[0]}
     except Exception as exc:
         result["error"] = str(exc)
 
@@ -130,9 +137,25 @@ def validate_target_url(target: str, allow_external: bool = False) -> Tuple[str,
 
 
 def launch_browser(playwright_obj: Any, preference: str = "auto") -> Tuple[Any, Dict[str, str]]:
-    """Launch bundled Chromium, then Google Chrome, then Microsoft Edge (or explicit choice)."""
+    """Launch bundled Chromium, then Google Chrome, then Microsoft Edge (or explicit choice including webkit)."""
     if preference not in ALLOWED_BROWSER_PREFS:
         raise ValueError(f"Invalid browser preference {preference!r}; expected one of {ALLOWED_BROWSER_PREFS}")
+
+    if preference == "webkit":
+        try:
+            browser = playwright_obj.webkit.launch(headless=True)
+            return browser, {
+                "name": "webkit",
+                "version": browser.version,
+                "playwright_version": _get_playwright_version(),
+            }
+        except Exception as exc:
+            raise BrowserUnavailableError(
+                "Playwright WebKit browser is unavailable.\n"
+                "Install command (run with user approval):\n"
+                "  python -m playwright install webkit\n"
+                f"Attempt: {str(exc).splitlines()[0]}"
+            ) from exc
 
     order: List[Tuple[str, Dict[str, Any]]] = [
         ("chromium", {"headless": True}),
@@ -406,12 +429,26 @@ def capture_screenshots_for_run(
     return saved
 
 
+def _apply_text_zoom(page: Any, text_zoom: float) -> None:
+    """Scale root rem font-size when --text-zoom != 1.0 (e.g. 2.0 for 200% text scaling)."""
+    if text_zoom == 1.0:
+        return
+    page.evaluate(
+        """(factor) => {
+          const base = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+          document.documentElement.style.fontSize = (base * factor) + 'px';
+        }""",
+        float(text_zoom),
+    )
+
+
 def audit_url_in_browser(
     url: str,
     cfg: Dict[str, Any],
     *,
     browser_pref: str = "auto",
     dpr: float = 1.0,
+    text_zoom: float = 1.0,
     timeout_s: float = 30.0,
     max_runtime_s: float = 180.0,
     settle_ms: int = 500,
@@ -514,6 +551,7 @@ def audit_url_in_browser(
                         page.goto(url, wait_until="load", timeout=timeout_ms)
                         if wait_selector:
                             page.wait_for_selector(wait_selector, timeout=timeout_ms)
+                        _apply_text_zoom(page, text_zoom)
                         if settle_ms > 0:
                             page.wait_for_timeout(settle_ms)
 
@@ -592,12 +630,15 @@ def audit_url_in_browser(
                 plan = post_probe_callback(runs)
                 boxes_by_run = plan.get("boxes_by_run", {})
                 skip_dark = bool(plan.get("dark_mode_no_difference", False))
+                capture_keys = plan.get("capture_keys")
                 for run_record in runs:
                     if run_record.get("error") or run_record.get("snapshot") is None:
                         continue
                     vp_name = run_record["viewport"]
                     scheme = run_record["scheme"]
                     if skip_dark and scheme == "dark":
+                        continue
+                    if capture_keys is not None and (vp_name, scheme) not in capture_keys:
                         continue
                     if time.monotonic() > deadline:
                         break
@@ -619,6 +660,7 @@ def audit_url_in_browser(
                         page.goto(url, wait_until="load", timeout=timeout_ms)
                         if wait_selector:
                             page.wait_for_selector(wait_selector, timeout=timeout_ms)
+                        _apply_text_zoom(page, text_zoom)
                         if settle_ms > 0:
                             page.wait_for_timeout(min(settle_ms, 200))
                         _perform_scroll_pass(page, vp_h)

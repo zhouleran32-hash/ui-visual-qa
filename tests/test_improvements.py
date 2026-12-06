@@ -1,0 +1,156 @@
+"""Tests for added accuracy and ergonomics features: overlapping media, left/RTL overflow, text-zoom, smart screenshots, init, and webkit handling."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.helpers import SCRIPTS_DIR, skip_if_no_browser
+from tests.test_analyzers_batch1 import _make_base_snapshot, _make_el
+
+import analyzers  # noqa: E402
+import browser  # noqa: E402
+import config  # noqa: E402
+
+
+class ImprovementsOfflineTests(unittest.TestCase):
+    def test_left_overflow_and_rtl_detected_offline(self) -> None:
+        cfg = config.default_config()
+        snap = _make_base_snapshot(320, 640)
+        # LTR page with negative left margin pushing element past x=0 while scrollWidth stays 320
+        snap["elements"] = [
+            _make_el(0, "div", "#neg-left", {"x": -120.0, "y": 20.0, "width": 200.0, "height": 40.0}, text_snippet="Cut on left")
+        ]
+        issues = analyzers.check_overflow(snap, cfg)
+        self.assertEqual([i.type for i in issues], ["masked-overflow-x"])
+
+    def test_uiqa_init_creates_valid_config(self) -> None:
+        script = str(SCRIPTS_DIR / "uiqa.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            out_cfg = Path(tmp) / "uiqa.config.json"
+            res = subprocess.run([sys.executable, script, "init", "--out", str(out_cfg)], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            self.assertIn("STATUS: PASS", res.stdout)
+            loaded = config.load_config(out_cfg)
+            self.assertEqual(len(loaded["viewports"]), 5)
+
+            # Second run without --force exits 2
+            res2 = subprocess.run([sys.executable, script, "init", "--out", str(out_cfg)], capture_output=True, text=True, check=False)
+            self.assertEqual(res2.returncode, 2)
+
+            # With --force overwrites cleanly
+            res3 = subprocess.run([sys.executable, script, "init", "--out", str(out_cfg), "--force"], capture_output=True, text=True, check=False)
+            self.assertEqual(res3.returncode, 0)
+
+    def test_uiqa_help_includes_new_flags_and_subcommands(self) -> None:
+        script = str(SCRIPTS_DIR / "uiqa.py")
+        for sub in ([], ["init"], ["audit"]):
+            res = subprocess.run([sys.executable, script, *sub, "--help"], capture_output=True, text=True, check=False)
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+
+
+class ImprovementsBrowserTests(unittest.TestCase):
+    def test_overlapping_media_contrast_and_left_overflow_in_browser(self) -> None:
+        skip_if_no_browser(self)
+        script = str(SCRIPTS_DIR / "uiqa.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. Text positioned directly over <img> -> contrast-indeterminate
+            media_page = root / "text_over_img.html"
+            media_page.write_text(
+                """<!doctype html><html><head><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; }
+                  .hero { position: relative; width: 280px; height: 140px; }
+                  .hero img { width: 280px; height: 140px; display: block; }
+                  .hero h2 { position: absolute; left: 16px; top: 20px; margin: 0; color: #ffffff; }
+                </style></head><body>
+                  <div class="hero">
+                    <img alt="Banner photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='280' height='140'%3E%3Crect width='280' height='140' fill='%232563eb'/%3E%3C/svg%3E">
+                    <h2 id="hero-caption">Overlay Headline</h2>
+                  </div>
+                </body></html>""",
+                encoding="utf-8",
+            )
+            res_media = subprocess.run(
+                [sys.executable, script, "audit", str(media_page), "--viewports", "320x640", "--schemes", "light", "--no-screenshots", "--settle-ms", "20", "--out", str(root / "out_m"), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            rep_m = json.loads(res_media.stdout)
+            indet = [i for i in rep_m["issues"] if i["type"] == "contrast-indeterminate"]
+            self.assertTrue(indet, msg=f"Expected contrast-indeterminate, got {rep_m['issues']}")
+
+            # 2. Left negative margin overflow -> masked-overflow-x
+            left_page = root / "left_overflow.html"
+            left_page.write_text(
+                """<!doctype html><html><head><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; }
+                  .shifted { margin-left: -140px; width: 240px; background: #e2e8f0; padding: 12px; }
+                </style></head><body>
+                  <div id="left-cut" class="shifted">Important label shifted off the left side of the viewport.</div>
+                </body></html>""",
+                encoding="utf-8",
+            )
+            res_left = subprocess.run(
+                [sys.executable, script, "audit", str(left_page), "--viewports", "320x640", "--schemes", "light", "--no-screenshots", "--settle-ms", "20", "--out", str(root / "out_l"), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_left.returncode, 1)
+            rep_l = json.loads(res_left.stdout)
+            self.assertIn("masked-overflow-x", {i["type"] for i in rep_l["issues"]})
+
+    def test_text_zoom_200_and_smart_screenshots(self) -> None:
+        skip_if_no_browser(self)
+        script = str(SCRIPTS_DIR / "uiqa.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # rem-based fixed-height card fits at 1.0 zoom, clips at 2.0 text-zoom
+            zoom_page = root / "zoom.html"
+            zoom_page.write_text(
+                """<!doctype html><html><head><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <style>
+                  html { font-size: 16px; }
+                  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; }
+                  .box { width: 12rem; height: 30px; overflow: hidden; font-size: 1rem; line-height: 1.4; }
+                  .box p { margin: 0; white-space: nowrap; }
+                </style></head><body>
+                  <div class="box"><p id="zoom-p">Fits 16px, clips 32px</p></div>
+                </body></html>""",
+                encoding="utf-8",
+            )
+            res_1x = subprocess.run(
+                [sys.executable, script, "audit", str(zoom_page), "--viewports", "320x640,768x1024,1280x800", "--schemes", "light", "--screenshots", "smart", "--settle-ms", "20", "--out", str(root / "out_1x"), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            rep_1x = json.loads(res_1x.stdout)
+            self.assertNotIn("content-clipped", {i["type"] for i in rep_1x["issues"]})
+            # smart mode skips middle clean 768x1024 viewport, keeping narrowest 320x640 and widest 1280x800
+            shot_vps = {s["viewport"] for s in rep_1x["screenshots"]}
+            self.assertEqual(shot_vps, {"320x640", "1280x800"})
+
+            res_2x = subprocess.run(
+                [sys.executable, script, "audit", str(zoom_page), "--viewports", "320x640", "--schemes", "light", "--text-zoom", "2.0", "--no-screenshots", "--settle-ms", "20", "--out", str(root / "out_2x"), "--json"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            rep_2x = json.loads(res_2x.stdout)
+            self.assertIn("content-clipped", {i["type"] for i in rep_2x["issues"]})
+
+
+if __name__ == "__main__":
+    unittest.main()

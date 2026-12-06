@@ -43,6 +43,7 @@ All 7 mutations were applied temporarily in the working tree, verified to fail t
 ## Explicitly Unverified Items
 
 - **`skills-ref` reference CLI:** Not installed in this environment; validated via `tools/validate_skill.py` instead.
+- **`--browser webkit` rendering:** WebKit binary (`webkit-2388`) is not installed in Playwright's cache; `--browser webkit` exit-3 unavailable-browser handling is verified, while live WebKit page rendering is UNVERIFIED.
 - **V14 live fresh-session Antigravity agent auto-discovery:** Installed-path layout, validator, and `selftest` passed from `.agents/skills/ui-visual-qa/`, while starting a separate interactive Antigravity agent session to observe automatic invocation remains manual.
 - **V13 live 8-task agent eval arms (`with` vs `without`):** Harness, independent metrics, cheat detectors, and blind sheet generator are verified with synthetic honest/cheat fixtures; human-session runs across the 8 `evals/tasks.json` prompts have not yet been executed (results must never be fabricated).
 
@@ -56,3 +57,4 @@ All 7 mutations were applied temporarily in the working tree, verified to fail t
 - **2026-12-06 (M6):** `demo-before.html` (`6 errors, 5 warnings`) -> `demo-after.html` (`0 errors, 0 warnings`), `compare` exit 0 (`92 resolved, 0 new`); `.venv` -> 42/42 PASS.
 - **2026-12-06 (M7):** `.venv` Python 3.14 -> **53/53 PASS** (83.901s); System Python 3.9.6 -> **42 PASS, 11 browser tests skipped loudly** (2.602s). V8 (7/7 mutations caught), V11 (7.67s, 1 browser launch), V14 installed-path validator + `selftest` PASS.
 - **2026-12-06 (M8):** V12 fresh-clone test -> `validate_skill.py` PASS + **53/53 PASS** (84.774s). Privacy & secret scan on working tree and git history clean (zero leaked tokens, personal emails, or home-directory paths).
+- **2026-12-06 (Post-STOP-2 improvements):** Added overlapping-media `contrast-indeterminate`, left/RTL overflow, `--text-zoom`, `--screenshots smart|all|none`, `uiqa.py init`, and `--browser webkit` option (exit 3 verified when WebKit missing). `.venv` Python 3.14 -> **58/58 PASS**; System Python 3.9.6 -> **45 PASS, 13 skipped loudly** (2.881s).

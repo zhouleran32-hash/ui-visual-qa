@@ -3,6 +3,7 @@
 false | 1 | {PYTHON} skills/ui-visual-qa/scripts/colorlib.py --fg "#888888" --bg "#ffffff" --target 4.5
 false | 1 | {PYTHON} skills/ui-visual-qa/scripts/analyzers.py --snapshot tests/fixtures/snapshots/masked_overflow.json
 false | 0 | {PYTHON} tools/validate_skill.py skills/ui-visual-qa
+false | 0 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py init --out {OUT}/uiqa.config.json
 true  | 0 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py env
 true  | 0 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py selftest
 true  | 1 | {PYTHON} skills/ui-visual-qa/scripts/uiqa.py audit examples/demo-before.html --out {OUT}/demo-before --settle-ms 20

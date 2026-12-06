@@ -56,7 +56,7 @@ python scripts/uiqa.py selftest
    ```bash
    python scripts/uiqa.py audit <target> --out uiqa-out/before
    ```
-   Optional flags: `--steps steps.json` for interactive states/modals ([references/steps-format.md](references/steps-format.md)), `--check-focus` for keyboard Tab focus rings, `--config uiqa.config.json`.
+   Optional flags: `--steps steps.json` for interactive states/modals ([references/steps-format.md](references/steps-format.md)), `--check-focus` for keyboard Tab focus rings, `--text-zoom 2.0` for 200% root text scaling, `--screenshots smart` to capture only narrowest/widest + failing runs, `--browser webkit` (when installed), `--config uiqa.config.json` (generate a starter via `python scripts/uiqa.py init`).
 3. **Read `report.md` first:** Open `uiqa-out/before/report.md`, not the raw `report.json` (which can be large).
 4. **Inspect screenshots:** If your environment supports viewing images, open the annotated fold/tile screenshots listed for the top issues on the narrowest (`320x640`) and widest (`1440x900`) viewports (plus `dark` when dark mode differs). Otherwise rely on the measured values in `report.md`.
 5. **Fix root causes:** Fix the highest-severity issues first in the source code (CSS/HTML/JS). See [references/fix-playbook.md](references/fix-playbook.md).

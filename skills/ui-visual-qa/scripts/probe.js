@@ -506,6 +506,7 @@
     const bgLayers = [];
     let contrastIndeterminate = false;
     let indeterminateReason = "";
+    const selfBgAlpha = parseAlphaFromNormalized(normalizeColor(style.backgroundColor));
 
     let bgCur = el;
     while (bgCur && bgCur.nodeType === 1) {
@@ -651,6 +652,7 @@
       scroll_clip_rect: scrollClipRectByIdx[i],
       fg_color: fgColor,
       bg_layers: bgLayers,
+      self_bg_alpha: selfBgAlpha,
       contrast_indeterminate: contrastIndeterminate,
       indeterminate_reason: indeterminateReason,
       image: imageInfo,
@@ -661,6 +663,39 @@
 
     if (interactive && visibleByIdx[i] && !srOnlyByIdx[i] && !disabled && docRect.width > 0 && docRect.height > 0) {
       INTERACTIVE_OR_MEDIA.push(i);
+    }
+  }
+
+  // Detect text rendered directly over sibling/overlapping <img>, <canvas>, or <video> media.
+  const mediaBoxes = [];
+  for (let i = 0; i < elements.length; i++) {
+    const rec = elements[i];
+    if (!rec.visible || rec.sr_only) continue;
+    if ((rec.tag === "img" || rec.tag === "canvas" || rec.tag === "video") && rec.rect.width > 0 && rec.rect.height > 0) {
+      mediaBoxes.push(rec);
+    }
+  }
+  if (mediaBoxes.length > 0) {
+    for (let i = 0; i < elements.length; i++) {
+      const rec = elements[i];
+      if (rec.contrast_indeterminate || !rec.visible || rec.sr_only || rec.char_count <= 0) continue;
+      if (rec.self_bg_alpha >= 0.99 || !rec.text_line_rects || rec.text_line_rects.length === 0) continue;
+      for (const m of mediaBoxes) {
+        if (m.index === rec.index) continue;
+        const mr = m.rect;
+        const hitsLine = rec.text_line_rects.some((lr) => {
+          const ix1 = Math.max(lr.x, mr.x);
+          const iy1 = Math.max(lr.y, mr.y);
+          const ix2 = Math.min(lr.x + lr.width, mr.x + mr.width);
+          const iy2 = Math.min(lr.y + lr.height, mr.y + mr.height);
+          return ix2 > ix1 + 1 && iy2 > iy1 + 1;
+        });
+        if (hitsLine) {
+          rec.contrast_indeterminate = true;
+          rec.indeterminate_reason = "overlapping-media";
+          break;
+        }
+      }
     }
   }
 

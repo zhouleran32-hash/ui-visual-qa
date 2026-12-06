@@ -26,6 +26,7 @@ _MEASURE_JS = """() => {
   const rootMasks = ['hidden', 'clip'].includes(htmlOx) || ['hidden', 'clip'].includes(bodyOx);
 
   let maxVisibleRight = clientW;
+  let minVisibleLeft = 0;
   let minFont = null;
   let minTarget = null;
   let hiddenTextEls = 0;
@@ -63,6 +64,9 @@ _MEASURE_JS = """() => {
       if (r.right > maxVisibleRight) {
         maxVisibleRight = r.right;
       }
+      if (r.left < minVisibleLeft && !(s.position === 'absolute' && r.right <= 0)) {
+        minVisibleLeft = r.left;
+      }
     }
 
     if (cleanDirect.length > 0 && r.width > 0 && r.height > 0) {
@@ -95,7 +99,7 @@ _MEASURE_JS = """() => {
   }
 
   const overflowUnmasked = !rootMasks && docScrollW > clientW + 1;
-  const overflowMasked = rootMasks && (maxVisibleRight > clientW + 1 || (body && body.scrollWidth > clientW + 1));
+  const overflowMasked = (rootMasks && (maxVisibleRight > clientW + 1 || minVisibleLeft < -1 || (body && body.scrollWidth > clientW + 1))) || (!rootMasks && docScrollW <= clientW + 1 && minVisibleLeft < -1);
   const visibleText = (body ? body.innerText : '').replace(/\\s+/g, ' ').trim();
 
   return {

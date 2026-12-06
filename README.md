@@ -34,11 +34,14 @@ python -m playwright install chromium
 
 ```bash
 python skills/ui-visual-qa/scripts/uiqa.py env
+python skills/ui-visual-qa/scripts/uiqa.py init
 python skills/ui-visual-qa/scripts/uiqa.py selftest
 python skills/ui-visual-qa/scripts/uiqa.py audit examples/demo-before.html --out uiqa-out/before
 python skills/ui-visual-qa/scripts/uiqa.py audit examples/demo-after.html --out uiqa-out/after
 python skills/ui-visual-qa/scripts/uiqa.py compare uiqa-out/before/report.json uiqa-out/after/report.json
 ```
+
+Useful optional flags on `audit`: `--screenshots smart` (only narrowest/widest + runs with issues), `--text-zoom 2.0` (200% root rem text scaling), `--check-focus`, `--steps steps.json`, `--browser webkit` (requires `python -m playwright install webkit`).
 
 Your own unpublished pages and apps are audited strictly locally (`file://` or `127.0.0.1` / `localhost`), with outputs written to the gitignored `uiqa-out/` directory.
 
@@ -68,7 +71,7 @@ Full recorded reports: [Before report](docs/assets/demo-before-report.md) | [Aft
 
 ## Limitations
 
-- **Chromium only:** Does not test Safari/WebKit or Firefox rendering quirks.
+- **Chromium-first (optional WebKit):** Default runs test Chromium only (`--browser webkit` supports Playwright WebKit when installed); Firefox rendering is out of scope.
 - **Heuristics have false positives:** Medium/low-confidence checks (`cramped-padding`, `uneven-gaps`, `large-empty-region`) can flag intentional designs; review or suppress with an explicit reason.
 - **Out of scope:** Aesthetic taste, brand identity, copywriting quality, runtime performance profiling, and full WCAG legal certification.
 

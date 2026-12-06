@@ -253,7 +253,7 @@ def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mo
             cur = elements[p_idx] if p_idx is not None and 0 <= p_idx < len(elements) else None
         return False
 
-    offenders: List[Tuple[float, Dict[str, Any]]] = []
+    offenders: List[Tuple[float, float, Dict[str, Any]]] = []
     for el in elements:
         if not el.get("visible") or el.get("sr_only"):
             continue
@@ -264,23 +264,27 @@ def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mo
         if _inside_fixed(el):
             continue
         if style.get("has_scrollable_x_ancestor"):
-            # Clipped inside a scrollable wrapper; check wrapper bounds instead.
             vis = _visible_rect_on_page(el)
+            left_edge = float(vis["x"])
             right_edge = float(vis["x"]) + float(vis["width"])
         else:
             r = el.get("rect") or {}
-            right_edge = float(r.get("x", 0.0)) + float(r.get("width", 0.0))
-            if style.get("overflow_x") in ("auto", "scroll") and right_edge <= client_w + tol:
+            left_edge = float(r.get("x", 0.0))
+            right_edge = left_edge + float(r.get("width", 0.0))
+            if style.get("overflow_x") in ("auto", "scroll") and right_edge <= client_w + tol and left_edge >= -tol:
                 continue
 
-        if right_edge > client_w + tol:
-            offenders.append((right_edge, el))
+        overflow_right = max(0.0, right_edge - client_w)
+        overflow_left = max(0.0, -left_edge)
+        excess = max(overflow_right, overflow_left)
+        if excess > tol:
+            offenders.append((excess, right_edge if overflow_right >= overflow_left else left_edge, el))
 
     # Keep widest independent elements (skip descendants already contained in an equally-wide parent offender).
-    offenders.sort(key=lambda pair: (-pair[0], int(pair[1].get("index", 0))))
+    offenders.sort(key=lambda pair: (-pair[0], int(pair[2].get("index", 0))))
     selected_indices: Set[int] = set()
-    pruned: List[Tuple[float, Dict[str, Any]]] = []
-    for right_edge, el in offenders:
+    pruned: List[Tuple[float, float, Dict[str, Any]]] = []
+    for excess, edge_val, el in offenders:
         idx = int(el.get("index", 0))
         parent_covered = False
         cur_p = el.get("parent_index")
@@ -291,20 +295,26 @@ def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mo
             cur_p = elements[cur_p].get("parent_index")
         if not parent_covered:
             selected_indices.add(idx)
-            pruned.append((right_edge, el))
+            pruned.append((excess, edge_val, el))
         if len(pruned) >= max_offenders:
             break
 
     issues: List[rep_mod.Issue] = []
+    has_left_clip = any(float((p[2].get("rect") or {}).get("x", 0.0)) < -tol and not p[2].get("style", {}).get("has_scrollable_x_ancestor") for p in pruned)
 
-    if masks_x:
-        max_right = max([body_scroll_w] + [p[0] for p in pruned])
+    if masks_x or (has_left_clip and scroll_w <= client_w + tol):
+        max_right = max([body_scroll_w] + [client_w + p[0] for p in pruned])
         if pruned or body_scroll_w > client_w + tol:
             sev, conf = _rule_meta(cfg, "masked-overflow-x")
-            primary = pruned[0][1] if pruned else None
+            primary = pruned[0][2] if pruned else None
             offender_list = [
-                f"{e['selector']} ({round(re_val, 1)}px)" for re_val, e in pruned
+                f"{e['selector']} ({round(edge, 1)}px)" for _, edge, e in pruned
             ]
+            cause_desc = (
+                f"Page sets overflow-x: {html_ox if html_ox in ('hidden', 'clip') else body_ox} "
+                if masks_x
+                else "Element overflows off the unreachable left viewport edge "
+            )
             issues.append(
                 rep_mod.Issue(
                     type="masked-overflow-x",
@@ -318,11 +328,10 @@ def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mo
                     measured={"max_content_right": round(max_right, 1), "viewport_width": round(client_w, 1), "offenders": offender_list},
                     threshold=round(client_w + tol, 1),
                     message=(
-                        f"Page sets overflow-x: {html_ox if html_ox in ('hidden', 'clip') else body_ox} "
-                        f"while content reaches {round(max_right, 1)}px on a {int(client_w)}px viewport, cutting off content."
+                        f"{cause_desc}while content extends beyond the {int(client_w)}px viewport, cutting off content."
                     ),
                     fix_hint=(
-                        "Remove overflow-x: hidden/clip from html/body and fix the wide element(s) "
+                        "Remove overflow-x: hidden/clip from html/body and fix the wide/negative-offset element(s) "
                         "(e.g. max-width: 100%, min-width: 0 on flex/grid items, or overflow-x: auto around wide tables)."
                     ),
                     reference="WCAG 1.4.10",
@@ -333,8 +342,8 @@ def check_overflow(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mo
 
     if scroll_w > client_w + tol:
         sev, conf = _rule_meta(cfg, "page-overflow-x")
-        primary = pruned[0][1] if pruned else None
-        offender_list = [f"{e['selector']} ({round(re_val, 1)}px)" for re_val, e in pruned]
+        primary = pruned[0][2] if pruned else None
+        offender_list = [f"{e['selector']} ({round(edge, 1)}px)" for _, edge, e in pruned]
         offender_summary = f" Offenders: {', '.join(offender_list)}." if offender_list else ""
         issues.append(
             rep_mod.Issue(

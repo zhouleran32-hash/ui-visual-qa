@@ -6,15 +6,15 @@ Every check lives in `scripts/analyzers.py` with thresholds, severities, and con
 
 | Type | Default Severity | Confidence | What Is Measured & Threshold | Reference |
 |---|---|---|---|---|
-| `page-overflow-x` | `error` | `high` | `document.scrollWidth > clientWidth + 1` (root not masking X); lists up to 5 widest non-fixed, non-`sr-only`, non-scroll-wrapped offenders. | WCAG 1.4.10 |
-| `masked-overflow-x` | `error` | `high` | `html` or `body` has `overflow-x: hidden|clip` while visible content exceeds `clientWidth + 1` (cutting off unreachable content). | WCAG 1.4.10 |
+| `page-overflow-x` | `error` | `high` | `document.scrollWidth > clientWidth + 1` (root not masking X); lists up to 5 widest non-fixed, non-`sr-only`, non-scroll-wrapped offenders (right or left edge). | WCAG 1.4.10 |
+| `masked-overflow-x` | `error` | `high` | `html` or `body` has `overflow-x: hidden|clip` while visible content exceeds `clientWidth + 1`, or visible content extends past the unreachable left edge (`x < -1`). | WCAG 1.4.10 |
 | `content-clipped` | `error` | `high` | Text line rect protrudes outside ancestor/self `hidden`/`clip` bounds by `> 15%` of its area (without `ellipsis`). | WCAG 1.4.10 |
 | `text-truncated` | `info` | `high` | Same clip condition when `text-overflow: ellipsis` + `white-space: nowrap` is active. | - |
 | `text-overlap` | `error` / `warning` | `high` | Spatial-bucketed intersection of visible text line rects from different elements (`>= 30%` of smaller rect = `error`, `< 30%` = `warning`). Ignores normal-flow text behind opaque `fixed`/`sticky` bars. | - |
 | `control-obscured` | `error` | `high` | `document.elementFromPoint` at center of visible enabled interactive element (up to 250) hits an unrelated element (not self, descendant, ancestor, or `<label>`). | - |
 | `tap-target-small` | `error` / `warning` | `high` | On touch viewports (`width <= 1024`), interactive controls `< 24x24px` failing WCAG 2.5.8 24px-diameter circle spacing = `error`; `< 44x44px` (or `< 24px` passing spacing) = `warning`. Exempts inline prose links. | WCAG 2.5.8 |
 | `low-contrast` | `error` / `warning` | `high` | Alpha-composited sRGB foreground over composited background layers; requires `>= 4.5:1` (`>= 3.0:1` for large text `>= 24px` or `>= 18.66px` at weight `>= 700`). Ratio `< 3.0` = `error`, below target = `warning`. Skips disabled/invisible text. | WCAG 1.4.3 |
-| `contrast-indeterminate` | `info` | `low` | Text has ancestor/self `background-image` (including gradients), `mix-blend-mode`, `filter`, or `background-clip: text`; never guesses a ratio. | WCAG 1.4.3 |
+| `contrast-indeterminate` | `info` | `low` | Text has ancestor/self `background-image` (including gradients), `mix-blend-mode`, `filter`, `background-clip: text`, or overlaps sibling `<img>`/`<canvas>`/`<video>` media; never guesses a ratio. | WCAG 1.4.3 |
 | `font-too-small` | `error` / `warning` | `high` | Visible text `font-size < 9px` = `error`, `< 12px` = `warning`. | - |
 | `line-too-long` | `warning` | `medium` | Leaf text blocks with `>= 200` chars averaging `> 100` chars/line. | - |
 | `line-too-short` | `info` | `low` | Multi-line (`>= 3` lines, `>= 30` chars) non-heading/non-table prose averaging `< 20` chars/line. | - |

@@ -132,6 +132,7 @@ def run_audit(
     out_dir: Path,
     browser_pref: str = "auto",
     dpr: float = 1.0,
+    text_zoom: float = 1.0,
     timeout_s: float = 30.0,
     max_runtime_s: float = 180.0,
     settle_ms: int = 500,
@@ -140,6 +141,7 @@ def run_audit(
     max_issues: int = 25,
     tiles: int = 4,
     no_screenshots: bool = False,
+    screenshots_mode: str = "all",
     check_focus: bool = False,
     steps: Optional[Sequence[Dict[str, Any]]] = None,
     allow_external: bool = False,
@@ -147,9 +149,10 @@ def run_audit(
     """Execute full browser + analyzer + report audit and write report.json, report.md, and PNGs."""
     target_path = Path(target)
     is_local_dir = target_path.exists() and target_path.is_dir()
+    skip_shots = no_screenshots or screenshots_mode == "none"
 
     def _run_against_url(url: str, display_target: str) -> Dict[str, Any]:
-        shots_dir = None if no_screenshots else (out_dir / "screenshots")
+        shots_dir = None if skip_shots else (out_dir / "screenshots")
         cached_analysis: Dict[str, Any] = {}
 
         def _analyze_runs(runs: Sequence[Dict[str, Any]]) -> Tuple[List[rep_mod.Issue], List[Dict[str, Any]], List[Dict[str, Any]], int]:
@@ -225,16 +228,26 @@ def run_audit(
             cached_analysis["steps_count"] = steps_count
 
             boxes_by_run: Dict[Tuple[str, str], List[Dict[str, Any]]] = {}
+            capture_keys = None
+            if screenshots_mode == "smart":
+                capture_keys = set()
+                vps = [f"{v['width']}x{v['height']}" for v in cfg["viewports"]]
+                if vps:
+                    capture_keys.add((vps[0], "light"))
+                    capture_keys.add((vps[-1], "light"))
             for item in prelim_report["issues"]:
                 for occ in item.get("occurrences", []):
+                    key = (str(occ["viewport"]), str(occ["scheme"]))
+                    if capture_keys is not None:
+                        capture_keys.add(key)
                     if not occ.get("rect"):
                         continue
-                    key = (str(occ["viewport"]), str(occ["scheme"]))
                     boxes_by_run.setdefault(key, []).append(
                         {"id": item["id"], "severity": item["severity"], "rect": occ["rect"]}
                     )
             return {
                 "boxes_by_run": boxes_by_run,
+                "capture_keys": capture_keys,
                 "dark_mode_no_difference": prelim_report.get("dark_mode_no_difference", False),
             }
 
@@ -243,6 +256,7 @@ def run_audit(
             cfg,
             browser_pref=browser_pref,
             dpr=dpr,
+            text_zoom=text_zoom,
             timeout_s=timeout_s,
             max_runtime_s=max_runtime_s,
             settle_ms=settle_ms,
@@ -525,6 +539,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
             out_dir=out_dir,
             browser_pref=args.browser,
             dpr=args.dpr,
+            text_zoom=args.text_zoom,
             timeout_s=args.timeout,
             max_runtime_s=args.max_runtime,
             settle_ms=args.settle_ms,
@@ -533,6 +548,7 @@ def _cmd_audit(args: argparse.Namespace) -> int:
             max_issues=args.max_issues,
             tiles=args.tiles,
             no_screenshots=args.no_screenshots,
+            screenshots_mode=args.screenshots,
             check_focus=args.check_focus,
             steps=steps,
             allow_external=args.allow_external,
@@ -564,6 +580,25 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_init(args: argparse.Namespace) -> int:
+    """Create a starter uiqa.config.json file."""
+    out_path = Path(args.out)
+    if out_path.exists() and not args.force:
+        print(f"Error: {out_path} already exists (pass --force to overwrite).\nSTATUS: ERROR", file=sys.stderr)
+        return 2
+    defaults = cfg_mod.default_config()
+    starter = {
+        "viewports": defaults["viewports"],
+        "schemes": defaults["schemes"],
+        "thresholds": defaults["thresholds"],
+        "ignore": [],
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(starter, indent=2) + "\n", encoding="utf-8")
+    print(f"Created {out_path}\nSTATUS: PASS")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="uiqa.py",
@@ -571,6 +606,7 @@ def _build_parser() -> argparse.ArgumentParser:
         epilog=(
             "Examples:\n"
             "  python uiqa.py env\n"
+            "  python uiqa.py init\n"
             "  python uiqa.py audit index.html --out uiqa-out/before\n"
             "  python uiqa.py compare uiqa-out/before/report.json uiqa-out/after/report.json\n"
             "  python uiqa.py serve ./dist\n"
@@ -583,6 +619,10 @@ def _build_parser() -> argparse.ArgumentParser:
     p_env = sub.add_parser("env", help="Check Python, Playwright, and browser availability")
     p_env.add_argument("--json", action="store_true", dest="as_json", help="Print JSON result")
 
+    p_init = sub.add_parser("init", help="Create a starter uiqa.config.json in the current directory")
+    p_init.add_argument("--out", default="uiqa.config.json", help="Output path (default: uiqa.config.json)")
+    p_init.add_argument("--force", action="store_true", help="Overwrite existing config file")
+
     p_audit = sub.add_parser("audit", help="Audit a local HTML file, directory, or localhost URL")
     p_audit.add_argument("target", help="HTML file, directory (serves index.html), or localhost URL")
     p_audit.add_argument("--viewports", help="Comma-separated WIDTHxHEIGHT viewports")
@@ -594,14 +634,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--settle-ms", type=int, default=500, help="Post-load settle time ms (default: 500)")
     p_audit.add_argument("--tiles", type=int, default=4, help="Max full-page tiles per run (default: 4)")
     p_audit.add_argument("--no-screenshots", action="store_true", help="Skip saving screenshots")
+    p_audit.add_argument("--screenshots", default="all", choices=("all", "smart", "none"), help="Screenshot policy (default: all)")
     p_audit.add_argument("--fail-on", default="error", choices=("error", "warning", "never"), help="Exit 1 threshold")
     p_audit.add_argument("--allow-external", action="store_true", help="Allow non-local URLs (prints warning)")
     p_audit.add_argument("--max-elements", type=int, default=6000, help="DOM element cap (default: 6000)")
     p_audit.add_argument("--max-issues", type=int, default=25, help="Max issues in report.md (default: 25)")
     p_audit.add_argument("--check-focus", action="store_true", help="Check keyboard Tab focus visibility")
     p_audit.add_argument("--no-suppress", action="store_true", help="Disable all suppressions")
-    p_audit.add_argument("--browser", default="auto", choices=browser.ALLOWED_BROWSER_PREFS, help="Browser preference")
+    p_audit.add_argument("--browser", default="auto", choices=browser.ALLOWED_BROWSER_PREFS, help="Browser engine/channel preference")
     p_audit.add_argument("--dpr", type=float, default=1.0, help="Device scale factor (default: 1)")
+    p_audit.add_argument("--text-zoom", type=float, default=1.0, help="Root rem text zoom multiplier (e.g. 2.0 for 200%%)")
     p_audit.add_argument("--timeout", type=float, default=30.0, help="Per-page timeout seconds (default: 30)")
     p_audit.add_argument("--max-runtime", type=float, default=180.0, help="Global runtime cap seconds (default: 180)")
     p_audit.add_argument("--json", action="store_true", dest="as_json", help="Print full report.json to stdout")
@@ -626,6 +668,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "env":
         return _cmd_env(args)
+    if args.command == "init":
+        return _cmd_init(args)
     if args.command == "audit":
         return _cmd_audit(args)
     if args.command == "compare":
