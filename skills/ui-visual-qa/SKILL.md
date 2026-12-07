@@ -35,11 +35,13 @@ Measure rendered layout, contrast, readability, and runtime breakage in Chromium
 
 ## 2. Setup
 
-Check that Python, Playwright, and a Chromium-family browser are ready:
+Check that Python (`python3`, `.venv/bin/python`, or `python`), Playwright, and a Chromium/WebKit browser are ready:
 
 ```bash
-python scripts/uiqa.py env
+python3 scripts/uiqa.py env
 ```
+
+*(Replace `python` below with `.venv/bin/python` or `python3` if your shell uses a virtual environment or lacks a `python` alias.)*
 
 If Playwright or a browser is missing, `env` prints the exact install commands and exits `3`. Show those commands to the user and **ask before installing anything**.
 
@@ -56,10 +58,10 @@ python scripts/uiqa.py selftest
    ```bash
    python scripts/uiqa.py audit <target> --out uiqa-out/before
    ```
-   Optional flags: `--steps steps.json` for interactive states/modals ([references/steps-format.md](references/steps-format.md)), `--check-focus` for keyboard Tab focus rings, `--text-zoom 2.0` for 200% root text scaling, `--screenshots smart` to capture only narrowest/widest + failing runs, `--browser webkit` (when installed), `--config uiqa.config.json` (generate a starter via `python scripts/uiqa.py init`).
+   Optional flags: `--viewports` accepts `WxH` sizes or presets (`mobile`, `tablet`, `desktop`, `wide`, `standard`, `all`), `--steps steps.json` for interactive states/modals ([references/steps-format.md](references/steps-format.md)), `--check-focus` for keyboard Tab focus rings, `--text-zoom 2.0` for 200% root text scaling, `--screenshots smart` to capture only narrowest/widest + failing runs, `--browser webkit` (when installed), `--config uiqa.config.json` (generate a starter via `python scripts/uiqa.py init`).
 3. **Read `report.md` first:** Open `uiqa-out/before/report.md`, not the raw `report.json` (which can be large).
 4. **Inspect screenshots:** If your environment supports viewing images, open the annotated fold/tile screenshots listed for the top issues on the narrowest (`320x640`) and widest (`1440x900`) viewports (plus `dark` when dark mode differs). Otherwise rely on the measured values in `report.md`.
-5. **Fix root causes:** Fix the highest-severity issues first in the source code (CSS/HTML/JS). See [references/fix-playbook.md](references/fix-playbook.md).
+5. **Fix root causes:** Check the project's CSS stack first (plain CSS, Tailwind utilities, CSS Modules) and fix the highest-severity issues in source code matching project conventions. See [references/fix-playbook.md](references/fix-playbook.md).
 6. **Re-audit and compare:**
    ```bash
    python scripts/uiqa.py audit <target> --out uiqa-out/after
@@ -84,7 +86,8 @@ Never clear an issue by hiding, suppressing, or weakening the check:
 - **Confidence (`high`, `medium`, `low`):** High-confidence findings come from direct DOM geometry or WCAG formulas. Medium/low heuristics (such as `uneven-gaps` or `large-empty-region`) can have intentional false positives.
 - **`contrast-indeterminate`:** Text sits over a gradient, image, filter, or blend mode where CSS colors alone cannot prove contrast. Open the annotated screenshot and verify readability by eye.
 - **`masked-overflow-x`:** Content extends beyond the viewport while `html`/`body` hides horizontal scrollbars—users cannot scroll to reach cut-off content.
-- **Same-origin `<iframe>` auditing:** Visible same-origin iframes are probed recursively and reported with `frame >> child` selectors (with screenshot boxes clipped to frame bounds); cross-origin iframes are skipped safely.
+- **Same-origin `<iframe>` & open Shadow DOM:** Visible same-origin iframes (`frame >> child`) and open Web Component `shadowRoot` trees (`host ::shadow child`) are audited recursively; cross-origin iframes are skipped safely.
+- **`control-no-label`:** Visible icon-only buttons or links lacking visible text, `aria-label`, or `title` need an accessible name for screen readers.
 - **Merged issues & suppressed counts:** Identical `(type, selector)` issues across viewports/schemes merge into one numbered entry (`#1`, `#2`, matching screenshot boxes). Suppressed issues are always counted and listed with their reasons. See [references/checks.md](references/checks.md) and [references/report-schema.md](references/report-schema.md).
 
 ## 6. Fix playbook summary

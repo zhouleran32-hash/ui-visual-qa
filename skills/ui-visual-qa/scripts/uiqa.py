@@ -625,7 +625,7 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_audit = sub.add_parser("audit", help="Audit a local HTML file, directory, or localhost URL")
     p_audit.add_argument("target", help="HTML file, directory (serves index.html), or localhost URL")
-    p_audit.add_argument("--viewports", help="Comma-separated WIDTHxHEIGHT viewports")
+    p_audit.add_argument("--viewports", help="Comma-separated WIDTHxHEIGHT or presets (mobile, tablet, desktop, wide, standard, all)")
     p_audit.add_argument("--schemes", help="Comma-separated light,dark schemes")
     p_audit.add_argument("--out", help="Output directory (default: ./uiqa-out/<timestamp>)")
     p_audit.add_argument("--config", help="Path to uiqa.config.json")

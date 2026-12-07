@@ -11,7 +11,8 @@ Every check lives in `scripts/analyzers.py` with thresholds, severities, and con
 | `content-clipped` | `error` | `high` | Text line rect protrudes outside ancestor/self `hidden`/`clip` bounds by `> 15%` of its area (without `ellipsis`). | WCAG 1.4.10 |
 | `text-truncated` | `info` | `high` | Same clip condition when `text-overflow: ellipsis` + `white-space: nowrap` is active. | - |
 | `text-overlap` | `error` / `warning` | `high` | Spatial-bucketed intersection of visible text line rects from different elements (`>= 30%` of smaller rect = `error`, `< 30%` = `warning`). Ignores normal-flow text behind opaque `fixed`/`sticky` bars. | - |
-| `control-obscured` | `error` | `high` | `document.elementFromPoint` at center of visible enabled interactive element (up to 250) hits an unrelated element (not self, descendant, ancestor, or `<label>`). | - |
+| `control-obscured` | `error` | `high` | `elementFromPoint` (piercing open `shadowRoot`) at center of visible enabled interactive element (up to 250) hits an unrelated element (not self, descendant, ancestor, slotted host, or `<label>`). | - |
+| `control-no-label` | `warning` | `high` | Visible, enabled `<button>`, `<a href>`, `role="button\|link"`, or button-type `<input>` has empty accessible name (no visible/slotted text, `aria-label`, `aria-labelledby`, `title`, `<img alt>`, or `<svg title/aria-label>`). | WCAG 4.1.2 |
 | `tap-target-small` | `error` / `warning` | `high` | On touch viewports (`width <= 1024`), interactive controls `< 24x24px` failing WCAG 2.5.8 24px-diameter circle spacing = `error`; `< 44x44px` (or `< 24px` passing spacing) = `warning`. Exempts inline prose links. | WCAG 2.5.8 |
 | `low-contrast` | `error` / `warning` | `high` | Alpha-composited sRGB foreground over composited background layers; requires `>= 4.5:1` (`>= 3.0:1` for large text `>= 24px` or `>= 18.66px` at weight `>= 700`). Ratio `< 3.0` = `error`, below target = `warning`. Skips disabled/invisible text. | WCAG 1.4.3 |
 | `contrast-indeterminate` | `info` | `low` | Text has ancestor/self `background-image` (including gradients), `mix-blend-mode`, `filter`, `background-clip: text`, or overlaps sibling `<img>`/`<canvas>`/`<video>` media; never guesses a ratio. | WCAG 1.4.3 |
@@ -43,6 +44,7 @@ Every check lives in `scripts/analyzers.py` with thresholds, severities, and con
 - **WCAG 1.4.10 Reflow (Level AA):** Content reflows at `320 CSS px` width without requiring two-dimensional scrolling.
 - **WCAG 2.5.8 Target Size (Minimum) (Level AA):** Pointer targets at least `24x24 CSS px` unless a `24px`-diameter circle centered on the undersized target's bounding box intersects neither another target nor another undersized target's `24px` circle (Spacing exception), or the target is inline in a sentence/text block (Inline exception).
 - **WCAG 2.4.7 Focus Visible (Level AA):** Keyboard-focusable controls show a visible focus indicator when tabbed to.
+- **WCAG 4.1.2 Name, Role, Value (Level A):** Interactive buttons and links expose an accessible name via visible text, `aria-label`, `aria-labelledby`, or `title`.
 
 ## Known False Positives & Proper Suppression
 

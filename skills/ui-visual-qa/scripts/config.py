@@ -74,6 +74,7 @@ DEFAULT_RULES: Dict[str, Dict[str, str]] = {
     "text-truncated": {"severity": "info", "confidence": "high"},
     "text-overlap": {"severity": "warning", "confidence": "high"},
     "control-obscured": {"severity": "error", "confidence": "high"},
+    "control-no-label": {"severity": "warning", "confidence": "high"},
     "tap-target-small": {"severity": "warning", "confidence": "high"},
     "low-contrast": {"severity": "warning", "confidence": "high"},
     "contrast-indeterminate": {"severity": "info", "confidence": "low"},
@@ -154,12 +155,34 @@ def parse_viewport_spec(spec: Union[str, Dict[str, Any]]) -> Dict[str, Any]:
     return {"name": name, "width": w, "height": h}
 
 
+VIEWPORT_PRESETS: Dict[str, List[str]] = {
+    "mobile": ["320x640", "375x812"],
+    "tablet": ["768x1024"],
+    "desktop": ["1280x800", "1440x900"],
+    "wide": ["1920x1080"],
+    "standard": ["375x812", "768x1024", "1280x800", "1920x1080"],
+    "default": [f"{v['width']}x{v['height']}" for v in DEFAULT_VIEWPORTS],
+    "all": [f"{v['width']}x{v['height']}" for v in DEFAULT_VIEWPORTS],
+}
+
+
 def parse_viewports_arg(value: str) -> List[Dict[str, Any]]:
-    """Parse a comma-separated --viewports CLI argument such as '320x640,1280x800'."""
+    """Parse comma-separated WIDTHxHEIGHT viewports or presets (mobile, tablet, desktop, wide, standard, all)."""
     parts = [p.strip() for p in value.split(",") if p.strip()]
     if not parts:
-        raise ConfigError("--viewports must list at least one WIDTHxHEIGHT value")
-    return [parse_viewport_spec(part) for part in parts]
+        raise ConfigError("--viewports must list at least one WIDTHxHEIGHT value or preset")
+    expanded: List[Dict[str, Any]] = []
+    seen_dims = set()
+    for part in parts:
+        preset_specs = VIEWPORT_PRESETS.get(part.lower())
+        raw_items = preset_specs if preset_specs is not None else [part]
+        for item in raw_items:
+            vp = parse_viewport_spec(item)
+            key = (vp["width"], vp["height"])
+            if key not in seen_dims:
+                seen_dims.add(key)
+                expanded.append(vp)
+    return expanded
 
 
 def parse_schemes_arg(value: str) -> List[str]:

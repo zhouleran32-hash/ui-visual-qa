@@ -88,3 +88,27 @@ Concrete root-cause CSS/HTML fixes verified across the `tests/fixtures/` suite a
     outline-offset: 2px;
   }
   ```
+
+## `control-no-label`
+
+- Never leave icon-only `<button>` or `<a>` controls empty. Keep decorative `<svg>` icons hidden from screen readers and provide a clear label:
+  ```html
+  <button type="button" class="icon-btn" aria-label="Close settings">
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">...</svg>
+  </button>
+  ```
+
+## Tailwind CSS & Utility Equivalents
+
+When the project uses Tailwind CSS (or utility classes) instead of vanilla `.css` stylesheets, map fixes idiomatically:
+
+| Issue Type | Tailwind Utility Pattern |
+|---|---|
+| `page-overflow-x` | Wrap tables in `overflow-x-auto max-w-full`; add `min-w-0 break-words` on flex/grid children; `max-w-full h-auto` on media |
+| `content-clipped` | Replace fixed `h-* overflow-hidden` with `min-h-[36px] h-auto break-words` |
+| `tap-target-small` | `min-w-11 min-h-11 p-2` inside `flex flex-wrap gap-2` |
+| `low-contrast` | Pair light & dark tokens explicitly, e.g. `text-slate-700 dark:text-slate-200` on `bg-white dark:bg-slate-800` |
+| `line-too-long` | Constrain prose blocks with `max-w-prose` (`65ch`) |
+| `cramped-padding` / `heading-proximity` | Use `p-4 sm:p-5` on cards and `mt-6 mb-2.5` on section headings |
+| `fixed-covers-content` | Add `pb-24` on `<main>` above a bottom bar; `scroll-pt-20` on `<html>` under sticky headers |
+| `focus-not-visible` | Remove `outline-none` without replacement; add `focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600` |

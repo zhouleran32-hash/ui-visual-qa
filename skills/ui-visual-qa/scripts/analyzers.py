@@ -606,6 +606,42 @@ def check_control_obscured(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> Lis
     return issues
 
 
+def check_control_labels(snapshot: Dict[str, Any], cfg: Dict[str, Any]) -> List[rep_mod.Issue]:
+    """Flag visible enabled interactive buttons/links lacking an accessible text label."""
+    vp = _vp_label(snapshot)
+    scheme = str(snapshot.get("scheme", "light"))
+    sev, conf = _rule_meta(cfg, "control-no-label")
+    issues: List[rep_mod.Issue] = []
+
+    for el in snapshot.get("elements", []):
+        if not el.get("visible") or el.get("sr_only") or el.get("disabled"):
+            continue
+        if el.get("has_accessible_name") is not False:
+            continue
+        r = el.get("rect") or {}
+        if float(r.get("width", 0.0)) <= 0.0 or float(r.get("height", 0.0)) <= 0.0:
+            continue
+        issues.append(
+            rep_mod.Issue(
+                type="control-no-label",
+                severity=sev,
+                confidence=conf,
+                viewport=vp,
+                scheme=scheme,
+                selector=str(el.get("selector", "")),
+                text_snippet=str(el.get("text_snippet", "")),
+                rect=r,
+                measured="empty accessible name",
+                threshold="visible text or non-empty aria-label / title",
+                message="Interactive control has no visible text, aria-label, or title for screen readers.",
+                fix_hint='Add clear button text or a descriptive aria-label (e.g. aria-label="Close dialog").',
+                reference="WCAG 4.1.2",
+                document_order=int(el.get("index", 0)),
+            )
+        )
+    return issues
+
+
 def _circle_intersects_rect(cx: float, cy: float, radius: float, rect: Dict[str, float]) -> bool:
     rx = float(rect["x"])
     ry = float(rect["y"])
@@ -1702,6 +1738,7 @@ def _run_frame_analyzers(
     raw_issues.extend(check_content_clipped(snapshot, resolved_cfg))
     raw_issues.extend(check_text_overlap(snapshot, resolved_cfg))
     raw_issues.extend(check_control_obscured(snapshot, resolved_cfg))
+    raw_issues.extend(check_control_labels(snapshot, resolved_cfg))
     raw_issues.extend(check_tap_targets(snapshot, resolved_cfg))
     if not embedded:
         raw_issues.extend(check_viewport_meta(snapshot, resolved_cfg))

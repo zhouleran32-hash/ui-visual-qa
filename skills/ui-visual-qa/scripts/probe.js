@@ -172,10 +172,17 @@
     return false;
   }
 
+  function logicalParent(node) {
+    if (!node) return null;
+    return node.parentElement || (node.parentNode && node.parentNode.host ? node.parentNode.host : null);
+  }
+
   // Check if an inline interactive element sits inside running prose text (WCAG 2.5.8 Inline exception).
   function isInlineInRunningText(el, style, body, docEl, styleOf) {
-    if (!style.display.startsWith("inline")) return false;
-    let cur = el.parentElement;
+    if (style.display !== "inline") return false;
+    const tagSelf = el.tagName.toLowerCase();
+    if (["button", "input", "select", "textarea"].includes(tagSelf)) return false;
+    let cur = logicalParent(el);
     while (cur && cur !== body && cur !== docEl) {
       const cStyle = styleOf(cur);
       const tag = cur.tagName.toLowerCase();
@@ -194,7 +201,7 @@
         const ownText = cleanText(el.textContent || "", 500);
         return totalText.length > ownText.length + 12;
       }
-      cur = cur.parentElement;
+      cur = logicalParent(cur);
     }
     return false;
   }
@@ -203,6 +210,14 @@
     if (!topmost) return false;
     if (topmost === target) return true;
     if (target.contains(topmost) || topmost.contains(target)) return true;
+    if (topmost.assignedSlot && target.contains(topmost.assignedSlot)) return true;
+    const tRoot = target.getRootNode ? target.getRootNode() : null;
+    if (tRoot && tRoot.host === topmost && target.querySelector && target.querySelector("slot")) return true;
+    let walker = logicalParent(topmost);
+    while (walker) {
+      if (walker === target) return true;
+      walker = logicalParent(walker);
+    }
     // Associated <label> element (either via htmlFor or .labels) is allowed to receive click hits.
     if (target.labels) {
       for (const lbl of target.labels) {
@@ -229,27 +244,35 @@
     const sx = origScrollX;
     const sy = origScrollY;
 
-    // Generate a unique, readable CSS selector up to 4 levels deep inside this document.
+    // Generate a unique, readable CSS selector up to 4 levels deep (piercing open Shadow DOM with ::shadow).
     const selectorCache = new WeakMap();
     function buildUniqueSelector(el) {
       if (!el || el.nodeType !== 1) return "";
       if (selectorCache.has(el)) return selectorCache.get(el);
 
-      if (el === docEl) {
-        selectorCache.set(el, "html");
-        return "html";
-      }
-      if (el === body) {
-        selectorCache.set(el, "body");
-        return "body";
+      const rootNode = el.getRootNode ? el.getRootNode() : doc;
+      const isShadowChild = Boolean(rootNode && rootNode !== doc && rootNode.host);
+      const queryScope = isShadowChild ? rootNode : doc;
+      const boundary = isShadowChild ? rootNode : docEl;
+
+      if (!isShadowChild) {
+        if (el === docEl) {
+          selectorCache.set(el, "html");
+          return "html";
+        }
+        if (el === body) {
+          selectorCache.set(el, "body");
+          return "body";
+        }
       }
 
       if (el.id) {
         const idSel = "#" + cssEscapeIdent(el.id);
         try {
-          if (doc.querySelectorAll(idSel).length === 1) {
-            selectorCache.set(el, idSel);
-            return idSel;
+          if (queryScope.querySelectorAll(idSel).length === 1) {
+            const full = isShadowChild ? `${buildUniqueSelector(rootNode.host)} ::shadow ${idSel}` : idSel;
+            selectorCache.set(el, full);
+            return full;
           }
         } catch (_e) {
           // Fall through to path selector
@@ -259,11 +282,11 @@
       const parts = [];
       let cur = el;
       let hop = 0;
-      while (cur && cur.nodeType === 1 && cur !== docEl && hop < 4) {
+      while (cur && cur.nodeType === 1 && cur !== boundary && hop < 4) {
         if (cur.id && hop > 0) {
           const idSel = "#" + cssEscapeIdent(cur.id);
           try {
-            if (doc.querySelectorAll(idSel).length === 1) {
+            if (queryScope.querySelectorAll(idSel).length === 1) {
               parts.unshift(idSel);
               break;
             }
@@ -283,7 +306,7 @@
         }
 
         const parent = cur.parentElement;
-        if (parent && cur !== body) {
+        if (parent && (isShadowChild || cur !== body)) {
           let sameTagCount = 0;
           let nthIndex = 0;
           for (const sib of parent.children) {
@@ -300,9 +323,10 @@
         parts.unshift(part);
         const candidate = parts.join(" > ");
         try {
-          if (doc.querySelectorAll(candidate).length === 1) {
-            selectorCache.set(el, candidate);
-            return candidate;
+          if (queryScope.querySelectorAll(candidate).length === 1) {
+            const full = isShadowChild ? `${buildUniqueSelector(rootNode.host)} ::shadow ${candidate}` : candidate;
+            selectorCache.set(el, full);
+            return full;
           }
         } catch (_e) {
           // Continue climbing
@@ -311,9 +335,78 @@
         hop++;
       }
 
-      const finalSel = parts.join(" > ");
+      const localSel = parts.join(" > ");
+      const finalSel = isShadowChild ? `${buildUniqueSelector(rootNode.host)} ::shadow ${localSel}` : localSel;
       selectorCache.set(el, finalSel);
       return finalSel;
+    }
+
+    function computeHasAccessibleName(el, tag, role, typeAttr) {
+      const needsName =
+        tag === "button" ||
+        (tag === "a" && el.hasAttribute("href")) ||
+        role === "button" ||
+        role === "link" ||
+        (tag === "input" && ["button", "submit", "reset", "image"].includes(typeAttr));
+      if (!needsName) return null;
+
+      if ((el.getAttribute("aria-label") || "").trim()) return true;
+      if ((el.getAttribute("title") || "").trim()) return true;
+
+      const labelledBy = (el.getAttribute("aria-labelledby") || "").trim();
+      if (labelledBy) {
+        const rootNode = el.getRootNode ? el.getRootNode() : doc;
+        for (const refId of labelledBy.split(/\s+/)) {
+          const refEl =
+            (rootNode && typeof rootNode.getElementById === "function" ? rootNode.getElementById(refId) : null) ||
+            doc.getElementById(refId);
+          if (refEl && (refEl.textContent || "").trim()) return true;
+        }
+      }
+
+      if (tag === "input") {
+        if (typeAttr === "image" && (el.getAttribute("alt") || "").trim()) return true;
+        if (["button", "submit", "reset"].includes(typeAttr) && (el.getAttribute("value") || el.value || "").trim()) {
+          return true;
+        }
+        if ((typeAttr === "submit" || typeAttr === "reset") && !el.hasAttribute("value")) return true;
+        return false;
+      }
+
+      if (cleanText(el.textContent || "", 200)) return true;
+
+      for (const img of el.querySelectorAll("img")) {
+        if ((img.getAttribute("alt") || "").trim()) return true;
+      }
+      for (const svg of el.querySelectorAll("svg")) {
+        if ((svg.getAttribute("aria-hidden") || "").toLowerCase() === "true") continue;
+        if ((svg.getAttribute("aria-label") || "").trim()) return true;
+        const tEl = svg.querySelector("title");
+        if (tEl && (tEl.textContent || "").trim()) return true;
+      }
+      for (const slot of el.querySelectorAll("slot")) {
+        if (typeof slot.assignedNodes !== "function") continue;
+        for (const assigned of slot.assignedNodes({ flatten: true })) {
+          if (assigned.nodeType === 3 && (assigned.nodeValue || "").trim()) return true;
+          if (assigned.nodeType === 1) {
+            if ((assigned.textContent || "").trim()) return true;
+            if (assigned.tagName.toLowerCase() === "img" && (assigned.getAttribute("alt") || "").trim()) return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function deepElementFromPoint(x, y) {
+      let top = doc.elementFromPoint(x, y);
+      let hops = 0;
+      while (top && top.shadowRoot && typeof top.shadowRoot.elementFromPoint === "function" && hops < 6) {
+        const inner = top.shadowRoot.elementFromPoint(x, y);
+        if (!inner || inner === top) break;
+        top = inner;
+        hops++;
+      }
+      return top;
     }
 
     const elements = [];
@@ -322,7 +415,7 @@
     let truncated = false;
     let totalSeen = 0;
 
-    // Walk DOM in pre-order so parent_index is always defined before child_index.
+    // Walk light DOM and open Shadow DOM in pre-order so parent_index is always defined before child_index.
     const stack = [docEl];
     const rawNodes = [];
     while (stack.length > 0) {
@@ -340,6 +433,12 @@
       for (let i = children.length - 1; i >= 0; i--) {
         stack.push(children[i]);
       }
+      if (node.shadowRoot && node.shadowRoot.children) {
+        const sChildren = node.shadowRoot.children;
+        for (let i = sChildren.length - 1; i >= 0; i--) {
+          stack.push(sChildren[i]);
+        }
+      }
     }
 
     // First pass: collect styles and document rects for every kept node.
@@ -354,7 +453,7 @@
 
     for (let i = 0; i < rawNodes.length; i++) {
       const el = rawNodes[i];
-      const parentEl = el.parentElement;
+      const parentEl = logicalParent(el);
       const parentIdx = parentEl && elToIndex.has(parentEl) ? elToIndex.get(parentEl) : null;
       const style = styleOf(el);
       styleByIdx[i] = style;
@@ -430,7 +529,7 @@
     const tag = el.tagName.toLowerCase();
     const style = styleByIdx[i];
     const docRect = rectByIdx[i];
-    const parentEl = el.parentElement;
+    const parentEl = logicalParent(el);
     const parentIdx = parentEl && elToIndex.has(parentEl) ? elToIndex.get(parentEl) : null;
     const prevIdx = el.previousElementSibling && elToIndex.has(el.previousElementSibling)
       ? elToIndex.get(el.previousElementSibling)
@@ -558,7 +657,7 @@
           }
         }
       }
-      bgCur = bgCur.parentElement;
+      bgCur = logicalParent(bgCur);
     }
     if (!hasOpaqueBg && inheritedBgLayers && inheritedBgLayers.length > 0) {
       bgLayers.push(...inheritedBgLayers);
@@ -659,6 +758,12 @@
       block_line_rects: blockLineRects,
       interactive: interactive,
       inline_in_text: interactive ? isInlineInRunningText(el, style, body, docEl, styleOf) : false,
+      has_accessible_name: computeHasAccessibleName(
+        el,
+        tag,
+        (el.getAttribute("role") || "").toLowerCase(),
+        (el.getAttribute("type") || "").toLowerCase()
+      ),
       scroll_width: el.scrollWidth || 0,
       scroll_height: el.scrollHeight || 0,
       client_width: el.clientWidth || 0,
@@ -730,7 +835,7 @@
       const cx = vr.left + vr.width / 2;
       const cy = vr.top + vr.height / 2;
       if (cx < 0 || cy < 0 || cx >= win.innerWidth || cy >= win.innerHeight) continue;
-      const topEl = doc.elementFromPoint(cx, cy);
+      const topEl = deepElementFromPoint(cx, cy);
       if (!topEl) continue;
       const topIdx = elToIndex.has(topEl) ? elToIndex.get(topEl) : null;
       const topSel = topIdx !== null ? elements[topIdx].selector : buildUniqueSelector(topEl);
@@ -825,7 +930,7 @@
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
     if (cx < 0 || cy < 0 || cx >= win.innerWidth || cy >= win.innerHeight) continue;
-    const topEl = doc.elementFromPoint(cx, cy);
+    const topEl = deepElementFromPoint(cx, cy);
     if (!topEl) continue;
     // Walk up from topmost element to see if it belongs to any fixed/sticky element.
     let coveredByFixedIdx = null;
@@ -836,7 +941,7 @@
         coveredByFixedIdx = wIdx;
         break;
       }
-      walker = walker.parentElement;
+      walker = logicalParent(walker);
     }
     bottomCoveredChecks.push({
       element_index: idx,

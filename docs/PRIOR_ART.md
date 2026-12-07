@@ -61,11 +61,16 @@ This survey reviews existing browser testing tools, accessibility engines, and a
 - **Capabilities:** Instructs agents to fetch Vercel's Web Interface Guidelines and audit UI code files line-by-line across accessibility, typography, forms, focus states, and motion.
 - **What it does not cover:** Inspects source files statically rather than measuring the rendered page in a real browser. Runtime issues—such as content-driven horizontal overflow, clipped lines, overlapping elements, occluded buttons, dark-mode CSS custom property contrast errors, or broken images—cannot be reliably caught from static source alone.
 
-### 8. Chrome DevTools MCP
+### 8. Chrome DevTools MCP & `a11y-debugging` Skill
 - **Source:** [ChromeDevTools/chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp)
 - **License:** Apache-2.0
-- **Capabilities:** Exposes live Chrome DevTools inspection (DOM/a11y snapshots, console issues, network traces, screenshots, Lighthouse) to MCP-compatible agents.
+- **Capabilities:** Exposes live Chrome DevTools inspection (DOM/a11y snapshots, Lighthouse, console issues, screenshots) and accessibility-tree checklists (including unlabelled icon buttons, orphaned inputs, and Tab focus checks).
 - **What it does not cover:** Depends on an MCP server integration and open-ended agent exploration rather than a standalone, cross-agent CLI (`python + playwright`) with decoupled JSON snapshots, pure-Python offline-testable analyzers, standardized issue fingerprints, numbered screenshot annotations, and ground-truth evals/anti-cheat verification.
+
+### 9. Community Visual-QA & Design-Polish Skills (`pbakaus/impeccable`, `github/awesome-copilot/web-design-reviewer`)
+- **Sources:** [pbakaus/impeccable](https://github.com/pbakaus/impeccable) and [github/awesome-copilot](https://github.com/github/awesome-copilot) (`skills/web-design-reviewer`)
+- **Capabilities:** `impeccable` combines design-critique workflows (`/audit`, `/critique`, `/polish`) with deterministic AI-slop detectors and bounded visual verification; `web-design-reviewer` drives Playwright across `375/768/1280/1920px` viewports and maps findings directly back to project stacks (React, Next.js, Tailwind).
+- **What `ui-visual-qa` learns & adds:** Inspired by these workflows, `ui-visual-qa` supports `standard` (`375/768/1280/1920`) viewport presets, stack-aware Tailwind recipes, and `control-no-label` checks, while keeping its core as a zero-baseline **DOM measurement instrument** with light/dark matrix deduplication, numbered overlays, open Shadow DOM + same-origin iframe traversal, and anti-cheat before/after `compare` verification.
 
 ---
 

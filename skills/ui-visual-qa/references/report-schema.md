@@ -13,11 +13,11 @@ Produced per `(viewport, scheme)` run inside Chromium:
 - `truncated`: `bool` (`true` when DOM element count exceeded `--max-elements`, default `6000`)
 - `total_elements_seen`: `int`
 - `elements[]`: up to `--max-elements` DOM records:
-  - Tree links & identity: `index`, `parent_index`, `prev_sibling_index`, `next_sibling_index`, `tag`, `id_attr`, `role`, `type_attr`, `disabled`, `selector`
+  - Tree links & identity: `index`, `parent_index`, `prev_sibling_index`, `next_sibling_index`, `tag`, `id_attr`, `role`, `type_attr`, `disabled`, `selector` (open Shadow DOM nodes use `host ::shadow child` notation)
   - Content & geometry: `text_snippet`, `direct_text_snippet`, `rect` (`{x, y, width, height}` in document coords), `visible`, `sr_only`, `effective_opacity`
   - `style`: `{ display, position, visibility, overflow_x, overflow_y, text_overflow, white_space, font_size, font_weight, line_height_raw, line_height_px, opacity, object_fit, z_index, margin_*, padding_*, row_gap, column_gap, border_*, has_visible_border, has_visible_background, has_scrollable_x_ancestor }`
   - Text lines & blocks: `text_line_rects[]` (max 20 per element), `line_count`, `char_count`, `is_leaf_text_block`, `block_char_count`, `block_line_count`, `block_line_rects[]`
-  - Interaction & clipping: `interactive`, `inline_in_text`, `scroll_width`, `scroll_height`, `client_width`, `client_height`, `clip_rect`, `scroll_clip_rect`
+  - Interaction & clipping: `interactive`, `inline_in_text`, `has_accessible_name` (`bool | null`), `scroll_width`, `scroll_height`, `client_width`, `client_height`, `clip_rect`, `scroll_clip_rect`
   - Color & media: `fg_color`, `bg_layers[]` (top-to-bottom normalized sRGB `rgba(...)`), `contrast_indeterminate`, `indeterminate_reason`, `image` (`src, alt_present, alt, complete, naturalWidth, naturalHeight, renderedWidth, renderedHeight` or `null`), `data_uiqa_ignore`
 - `hit_tests[]`: up to 250 interactive center hit tests (`element_index`, `selector`, `topmost_index`, `topmost_selector`, `is_self_or_related`, `center`)
 - `fixed_elements[]`: visible `fixed`/`sticky` elements (`element_index`, `selector`, `position`, `rect`, `height_ratio`)

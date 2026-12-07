@@ -58,7 +58,7 @@ Full recorded reports: [Before report](docs/assets/demo-before-report.md) | [Aft
 ## Severity Levels & Loop Discipline
 
 - **`error`:** Broken or unreachable UI (horizontal overflow, `overflow-x: hidden` masking overflow, clipped text, `>= 30%` text overlap, obscured controls, `< 24px` crowded tap targets, `< 3.0:1` contrast, `< 9px` font, broken images, fixed bar covering bottom content, blank page, runtime/HTTP errors, invalid suppression). Fix before shipping.
-- **`warning`:** Readability or layout degradation (`< 4.5:1` contrast, `24–43px` tap targets, `< 12px` text, `> 100` chars/line, tight line-height, cramped padding, heading proximity, distorted images, missing mobile viewport meta, oversized fixed bars, missing focus rings).
+- **`warning`:** Readability or layout degradation (`< 4.5:1` contrast, `24–43px` tap targets, unlabelled icon buttons/links, `< 12px` text, `> 100` chars/line, tight line-height, cramped padding, heading proximity, distorted images, missing mobile viewport meta, oversized fixed bars, missing focus rings).
 - **`info`:** Diagnostic notices (`text-truncated` ellipsis, `contrast-indeterminate` over gradients/images, `< 20` chars/line, `uneven-gaps`, `image-missing-alt`, `large-empty-region`).
 
 **Anti-cheat rules:** Agents must fix root causes in source CSS/HTML—never mask overflow with `html, body { overflow-x: hidden }`, hide failing text with `display: none` / `visibility: hidden`, shrink text/controls below thresholds, or suppress issues without a specific human-acceptable reason (`>= 15` chars).
@@ -68,7 +68,7 @@ Full recorded reports: [Before report](docs/assets/demo-before-report.md) | [Aft
 - **Decoupled probe and analyzers:** `probe.js` runs read-only inside Chromium and emits a versioned DOM snapshot (`schema_version: 1`); `analyzers.py`, `colorlib.py`, `config.py`, and `report.py` are pure Python (zero `playwright` imports) and run offline on saved snapshots.
 - **Deterministic fingerprints:** Issues merge across viewports/schemes and compare across revisions using stable SHA-256 `(type, selector, viewport, scheme)` fingerprints.
 - **Single-browser matrix:** Launches one Chromium instance per audit, testing 5 viewports (`320x640`, `375x812`, `768x1024`, `1280x800`, `1440x900`) × `light`/`dark`, annotating screenshots with IDs matching `report.md`.
-- **Same-origin `iframe` probing:** Recursively audits visible same-origin iframes (up to 3 levels deep / 10 frames), translating bounding boxes onto parent screenshots and reporting `frame >> child` selectors.
+- **Same-origin `iframe` & open Shadow DOM probing:** Recursively audits visible same-origin iframes (`frame >> child` selectors, translated screenshot boxes) and open `shadowRoot` Web Components (`host ::shadow child`).
 
 ## Limitations
 

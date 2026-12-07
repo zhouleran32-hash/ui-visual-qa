@@ -76,6 +76,27 @@ class ImprovementsOfflineTests(unittest.TestCase):
             browser.launch_browser(_FakePlaywright(), preference="webkit")
         self.assertIn("python -m playwright install webkit", str(ctx.exception))
 
+    def test_viewport_presets_and_deduplication(self) -> None:
+        std = config.parse_viewports_arg("standard")
+        self.assertEqual([(v["width"], v["height"]) for v in std], [(375, 812), (768, 1024), (1280, 800), (1920, 1080)])
+        deduped = config.parse_viewports_arg("mobile,375x812,wide")
+        self.assertEqual([(v["width"], v["height"]) for v in deduped], [(320, 640), (375, 812), (1920, 1080)])
+        all_vps = config.parse_viewports_arg("all")
+        self.assertEqual(len(all_vps), 5)
+
+    def test_control_no_label_rule_and_backward_compatibility(self) -> None:
+        cfg = config.default_config()
+        snap = _make_base_snapshot(320, 640)
+        snap["elements"] = [
+            _make_el(0, "button", "#icon-only", {"x": 8.0, "y": 8.0, "width": 44.0, "height": 44.0}, interactive=True, has_accessible_name=False),
+            _make_el(1, "button", "#labelled", {"x": 64.0, "y": 8.0, "width": 44.0, "height": 44.0}, interactive=True, has_accessible_name=True),
+            _make_el(2, "button", "#legacy-snap-btn", {"x": 120.0, "y": 8.0, "width": 44.0, "height": 44.0}, interactive=True),
+        ]
+        issues = analyzers.check_control_labels(snap, cfg)
+        self.assertEqual([i.selector for i in issues], ["#icon-only"])
+        self.assertEqual(issues[0].type, "control-no-label")
+        self.assertEqual(issues[0].reference, "WCAG 4.1.2")
+
 
 class ImprovementsBrowserTests(unittest.TestCase):
     def test_overlapping_media_contrast_and_left_overflow_in_browser(self) -> None:
@@ -245,6 +266,85 @@ class ImprovementsBrowserTests(unittest.TestCase):
             self.assertIn(("focus-not-visible", "320x640", "#no-ring"), pairs)
             self.assertIn(("low-contrast", "320x640[dialog_open]", "#dlg"), pairs)
             self.assertIn("cross-browser (Firefox/Chromium)", (root / "wfeat" / "report.md").read_text(encoding="utf-8"))
+
+    def test_shadow_dom_and_control_no_label_in_browser(self) -> None:
+        skip_if_no_browser(self)
+        script = str(SCRIPTS_DIR / "uiqa.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            page = root / "shadow_and_labels.html"
+            page.write_text(
+                """<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #ffffff; color: #111827; }
+  x-promo { display: block; padding: 16px; background: #111827; }
+  .icon-btn { min-width: 44px; min-height: 44px; padding: 8px; border: 1px solid #cbd5e1; background: #ffffff; }
+</style></head><body>
+  <h1>Web Component QA</h1>
+  <x-promo id="promo-card"></x-promo>
+  <x-slot-btn id="slot-host">Save Draft</x-slot-btn>
+  <button id="empty-icon-btn" class="icon-btn" type="button">
+    <svg aria-hidden="true" width="20" height="20"></svg>
+  </button>
+  <a id="svg-titled-link" class="icon-btn" href="#top" style="display:inline-flex;align-items:center;justify-content:center;">
+    <svg width="20" height="20" aria-label="Back to top"><rect width="20" height="20"/></svg>
+  </a>
+  <script>
+    const host = document.getElementById("promo-card");
+    const sr = host.attachShadow({ mode: "open" });
+    sr.innerHTML = `
+      <style>
+        .wrap { position: relative; }
+        #shadow-faint { margin: 0 0 8px 0; color: #222222; font-size: 16px; }
+        #shadow-icon { width: 20px; height: 20px; border: none; background: #e2e8f0; }
+        #shadow-ok { min-width: 44px; min-height: 44px; margin-left: 12px; }
+        #blocked-wrap { position: relative; margin-top: 8px; height: 48px; }
+        #shadow-covered { width: 120px; height: 44px; }
+        #shadow-veil { position: absolute; left: 0; top: 0; width: 130px; height: 46px; background: rgba(15, 23, 42, 0.85); color: #fff; }
+      </style>
+      <div class="wrap">
+        <p id="shadow-faint">Faint shadow text on dark host</p>
+        <button id="shadow-icon" type="button"></button>
+        <button id="shadow-ok" type="button" aria-label="Dismiss"></button>
+        <div id="blocked-wrap">
+          <button id="shadow-covered" type="button">Blocked Action</button>
+          <div id="shadow-veil">Overlay</div>
+        </div>
+      </div>
+    `;
+
+    const slotHost = document.getElementById("slot-host");
+    const slotSr = slotHost.attachShadow({ mode: "open" });
+    slotSr.innerHTML = `<button id="slotted-inner" style="min-width:44px;min-height:44px;" type="button"><slot></slot></button>`;
+  </script>
+</body></html>""",
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                [
+                    sys.executable, script, "audit", str(page),
+                    "--viewports", "mobile", "--schemes", "light",
+                    "--no-screenshots", "--settle-ms", "30", "--out", str(root / "out_sd"), "--json",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            rep = json.loads(res.stdout)
+            pairs = {(i["type"], i["selector"]) for i in rep["issues"]}
+
+            # Light DOM + Shadow DOM unlabelled icon buttons caught; labelled / slotted controls clean
+            self.assertIn(("control-no-label", "#empty-icon-btn"), pairs)
+            self.assertIn(("control-no-label", "#promo-card ::shadow #shadow-icon"), pairs)
+            self.assertNotIn(("control-no-label", "#svg-titled-link"), pairs)
+            self.assertNotIn(("control-no-label", "#promo-card ::shadow #shadow-ok"), pairs)
+            self.assertNotIn(("control-no-label", "#slot-host ::shadow #slotted-inner"), pairs)
+
+            # Shadow DOM backdrop contrast + shadow-piercing occlusion + tap targets all caught
+            self.assertIn(("low-contrast", "#promo-card ::shadow #shadow-faint"), pairs)
+            self.assertIn(("tap-target-small", "#promo-card ::shadow #shadow-icon"), pairs)
+            self.assertIn(("control-obscured", "#promo-card ::shadow #shadow-covered"), pairs)
+            self.assertNotIn(("control-obscured", "#slot-host ::shadow #slotted-inner"), pairs)
 
 
 if __name__ == "__main__":
